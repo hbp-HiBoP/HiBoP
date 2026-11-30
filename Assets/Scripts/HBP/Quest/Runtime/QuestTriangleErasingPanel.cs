@@ -25,7 +25,7 @@ namespace HBP.Quest
         [SerializeField] private Transform marker, secondMarker;
         [SerializeField] private HBP.Theme.Color markerIdleColor;
         [SerializeField] private QuestDropdown mode, atlas, diFuMoVersion;
-        [SerializeField] private Toggle add, remove;
+        [SerializeField] private Toggle add, remove, hideErasedFaces;
         [SerializeField] private QuestTextInputField angle, activity, threshold, search, brushRadius;
         [SerializeField] private GameObject triangleOptions, angleOptions, activityOptions, atlasOptions, brushOptions;
         [SerializeField] private GameObject regionsPanel, diFuMoWeightOptions;
@@ -70,9 +70,7 @@ namespace HBP.Quest
         private TriangleEraser Eraser => scene != null ? scene.TriangleEraser : null;
         public bool Ready => view != null && IsReady(view.Scene);
         public bool HasGrip => grips[0] != null || grips[1] != null;
-        public bool CapturesGrip => isActiveAndEnabled && window.IsOpen && scene == view.Scene && IsReady(scene) &&
-            Eraser.IsEnabled && Eraser.Mode != TriangleSelectionMode.Atlas &&
-            (Eraser.Mode != TriangleSelectionMode.Activity || HasActivityTarget());
+        public bool CapturesGrip => isActiveAndEnabled && window.IsOpen && scene == view.Scene && IsReady(scene) && Eraser.IsEnabled && Eraser.Mode != TriangleSelectionMode.Atlas && (Eraser.Mode != TriangleSelectionMode.Activity || HasActivityTarget());
 
         private bool IsReady(Base3DScene candidate) => QuestAnatomySession.CanInteractWith(candidate) && candidate.IsVisible && !candidate.SceneInformation.GeometryNeedsUpdate && !candidate.IsSurfaceRepresentationTransitioning && candidate.TriangleEraser.HasEditableSurface && view.Find(candidate) is { IsPlaced: true, IsTransitioning: false, SurfaceHidden: false } && SceneReconciliationRecord.Get(candidate)?.Status is not (ReconciliationStatus.Reconciling or ReconciliationStatus.OutOfSync);
 
@@ -95,6 +93,10 @@ namespace HBP.Quest
             });
             add.onValueChanged.AddListener(value => SetRemove(value, false));
             remove.onValueChanged.AddListener(value => SetRemove(value, true));
+            hideErasedFaces.onValueChanged.AddListener(value =>
+            {
+                if (CanEdit) Eraser.HideErasedFaces = value;
+            });
             angle.onEndEdit.AddListener(value => SetNumber(value, 180, number => Eraser.Degrees = Mathf.RoundToInt(number)));
             activity.onEndEdit.AddListener(value =>
             {
@@ -114,16 +116,13 @@ namespace HBP.Quest
 
             atlas.onValueChanged.AddListener(index =>
             {
-                if (!CanEdit || !atlas.interactable || (uint)index >= (uint)atlases.Count ||
-                    !Eraser.IsAtlasAvailable(atlases[index])) return;
+                if (!CanEdit || !atlas.interactable || (uint)index >= (uint)atlases.Count || !Eraser.IsAtlasAvailable(atlases[index])) return;
                 selectedAtlas = atlases[index];
                 Refresh();
             });
             diFuMoVersion.onValueChanged.AddListener(index =>
             {
-                if (!CanEdit || !diFuMoVersion.interactable || selectedAtlas != AtlasSource.DiFuMo ||
-                    (uint)index >= (uint)versions.Count || !Eraser.IsAtlasAvailable(AtlasSource.DiFuMo) ||
-                    !Eraser.GetLoadedDiFuMoVersions().Contains(versions[index])) return;
+                if (!CanEdit || !diFuMoVersion.interactable || selectedAtlas != AtlasSource.DiFuMo || (uint)index >= (uint)versions.Count || !Eraser.IsAtlasAvailable(AtlasSource.DiFuMo) || !Eraser.GetLoadedDiFuMoVersions().Contains(versions[index])) return;
                 selectedVersion = versions[index];
                 Refresh();
             });
@@ -198,8 +197,7 @@ namespace HBP.Quest
 
         private void Update() => Refresh();
 
-        private bool HasCurrentContext => !updatingContext && scene != null && scene == view.Scene &&
-            selectedColumn == scene.SelectedColumn && editReference == Eraser.EditReferenceVersion;
+        private bool HasCurrentContext => !updatingContext && scene != null && scene == view.Scene && selectedColumn == scene.SelectedColumn && editReference == Eraser.EditReferenceVersion;
         private bool CanEdit => !HasGrip && window.IsOpen && HasCurrentContext && IsReady(scene) && Eraser.IsEnabled && !Eraser.IsComputingSelection;
         private bool CanCommit => session == null || !session.HasPendingTriangleMask(scene);
 
@@ -261,7 +259,13 @@ namespace HBP.Quest
                 updatingContext = false;
             }
 
-            if (!window.IsOpen || Eraser == null) return;
+            if (!window.IsOpen || Eraser == null)
+            {
+                hideErasedFaces.SetIsOnWithoutNotify(false);
+                hideErasedFaces.interactable = false;
+                return;
+            }
+
             bool ready = IsReady(scene);
             if (!ready) StopEditing();
             else Eraser.IsEnabled = true;
@@ -287,6 +291,8 @@ namespace HBP.Quest
             add.SetIsOnWithoutNotify(!Eraser.RemoveFromSelection);
             remove.SetIsOnWithoutNotify(Eraser.RemoveFromSelection);
             add.interactable = remove.interactable = editable;
+            hideErasedFaces.SetIsOnWithoutNotify(Eraser.HideErasedFaces);
+            hideErasedFaces.interactable = editable;
             RefreshNumber(angle, Eraser.Degrees, editable);
             RefreshNumber(activity, Eraser.ActivityTolerance, editable && activityAvailable);
             if (brushRadius != null)
@@ -305,9 +311,7 @@ namespace HBP.Quest
             keep.interactable = visibility && selected;
             undo.interactable = editable && Eraser.CanCancelLastAction && (!Eraser.WillUndoVisibility || visibility);
             reset.interactable = editable && (Eraser.MeshHasInvisibleTriangles ? visibility : selected);
-            status.text = !ready ? "Triangle editing is unavailable in the current view." : Eraser.IsComputingSelection ? "Selecting…" :
-                Eraser.Mode == TriangleSelectionMode.Activity && !activityAvailable ? ActivityUnavailableReason :
-                atlasMode && !atlasAvailable ? TriangleErasingMode.NoCompatibleAtlas : feedback ?? "";
+            status.text = !ready ? "Triangle editing is unavailable in the current view." : Eraser.IsComputingSelection ? "Selecting…" : Eraser.Mode == TriangleSelectionMode.Activity && !activityAvailable ? ActivityUnavailableReason : atlasMode && !atlasAvailable ? TriangleErasingMode.NoCompatibleAtlas : feedback ?? "";
             status.gameObject.SetActive(status.text.Length > 0);
         }
 
@@ -319,9 +323,7 @@ namespace HBP.Quest
             return false;
         }
 
-        private string ActivityUnavailableReason => scene.IsActivityProjectionBusy
-            ? TriangleErasingMode.ComputingActivityProjection
-            : TriangleErasingMode.NoActivityProjection;
+        private string ActivityUnavailableReason => scene.IsActivityProjectionBusy ? TriangleErasingMode.ComputingActivityProjection : TriangleErasingMode.NoActivityProjection;
 
         private string ModeUnavailableReason(int index)
         {
@@ -418,8 +420,7 @@ namespace HBP.Quest
                     int id = region.Id;
                     row.Bind(region.Name, Eraser.IsAtlasRegionSelected(source.Value, version, id), (_, check) =>
                     {
-                        if (regionsPanel.activeInHierarchy && scene == regionScene && editReference == reference &&
-                            selectedAtlas == source && (source != AtlasSource.DiFuMo || selectedVersion == version))
+                        if (regionsPanel.activeInHierarchy && scene == regionScene && editReference == reference && selectedAtlas == source && (source != AtlasSource.DiFuMo || selectedVersion == version))
                             Edit(value => value.SetAtlasRegionSelected(source.Value, version, id, check));
                     });
                 }
@@ -440,8 +441,7 @@ namespace HBP.Quest
         {
             if (ready) Eraser.GetAvailableAtlases(availableAtlases);
             else availableAtlases.Clear();
-            if (atlas.options.Count > 0 && atlases.SequenceEqual(availableAtlases) &&
-                (atlases.Count > 0 || atlas.options[0].text == TriangleErasingMode.NotAvailable)) return;
+            if (atlas.options.Count > 0 && atlases.SequenceEqual(availableAtlases) && (atlases.Count > 0 || atlas.options[0].text == TriangleErasingMode.NotAvailable)) return;
 
             atlasPopup?.Close();
             if (selectedAtlas.HasValue && !availableAtlases.Contains(selectedAtlas.Value)) CloseAtlasPopups();

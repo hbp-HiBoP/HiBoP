@@ -49,6 +49,8 @@ namespace HBP.UI.Toolbar
         /// </summary>
         [SerializeField] private ResetErasing m_ResetErasing;
 
+        [SerializeField] private HideErasedFacesToggle m_HideErasedFaces;
+
         /// <summary>
         /// Allows to save and load triangle erasing masks
         /// </summary>
@@ -68,6 +70,7 @@ namespace HBP.UI.Toolbar
             m_Tools.Add(m_InvertErasing);
             m_Tools.Add(m_CancelErasing);
             m_Tools.Add(m_ResetErasing);
+            m_Tools.Add(m_HideErasedFaces);
             m_Tools.Add(m_TriangleErasingLoaderSaver);
         }
 

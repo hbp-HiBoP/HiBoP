@@ -18,7 +18,20 @@ namespace HBP.Data.Module3D
         private readonly Dictionary<(int, int), int> m_PreviewEdges = new();
         private readonly Vector4[] m_CutPoints = new Vector4[20];
         private readonly Vector4[] m_CutNormals = new Vector4[20];
-        private bool HasPreview => IsEnabled && (SelectedCount != 0 || MeshHasInvisibleTriangles);
+        private bool m_HideErasedFaces;
+        private bool HasPreview => IsEnabled && (SelectedCount != 0 || (!HideErasedFaces && MeshHasInvisibleTriangles));
+
+        public bool HideErasedFaces
+        {
+            get => m_HideErasedFaces;
+            set
+            {
+                if (m_HideErasedFaces == value) return;
+                m_HideErasedFaces = value;
+                m_ErasedIndices = null;
+                UpdatePreview();
+            }
+        }
 
         private void UpdatePreview()
         {
@@ -55,13 +68,16 @@ namespace HBP.Data.Module3D
             if (m_ErasedIndices == null)
             {
                 m_ErasedIndices = new List<int>();
-                for (int face = 0; face < m_Visibility.Length; face++)
+                if (!HideErasedFaces)
                 {
-                    if (m_Visibility[face] != 0) continue;
-                    int index = face * 3;
-                    m_ErasedIndices.Add(geometry.Triangles[index]);
-                    m_ErasedIndices.Add(geometry.Triangles[index + 1]);
-                    m_ErasedIndices.Add(geometry.Triangles[index + 2]);
+                    for (int face = 0; face < m_Visibility.Length; face++)
+                    {
+                        if (m_Visibility[face] != 0) continue;
+                        int index = face * 3;
+                        m_ErasedIndices.Add(geometry.Triangles[index]);
+                        m_ErasedIndices.Add(geometry.Triangles[index + 1]);
+                        m_ErasedIndices.Add(geometry.Triangles[index + 2]);
+                    }
                 }
 
                 mesh.SetIndices(m_ErasedIndices, MeshTopology.Triangles, 0, false);

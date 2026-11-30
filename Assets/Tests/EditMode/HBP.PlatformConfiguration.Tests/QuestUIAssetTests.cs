@@ -556,6 +556,11 @@ namespace HBP.Tests.PlatformConfiguration
             var remove = (UnityEngine.UI.Toggle)fields.FindProperty("remove").objectReferenceValue;
             Assert.That(add.group, Is.Not.Null);
             Assert.That(remove.group, Is.SameAs(add.group));
+            var hideErasedFaces = (UnityEngine.UI.Toggle)fields.FindProperty("hideErasedFaces").objectReferenceValue;
+            Assert.That(hideErasedFaces, Is.Not.Null);
+            Assert.That(hideErasedFaces.group, Is.Null);
+            Assert.That(hideErasedFaces.isOn, Is.False);
+            Assert.That(hideErasedFaces.transform.Find("Action Icon").GetComponent<Image>().sprite.name, Is.EqualTo("tri_hide_erased_faces"));
             var mode = (QuestDropdown)fields.FindProperty("mode").objectReferenceValue;
             Assert.That(mode.options.Select(option => option.text), Is.EqualTo(new[] { "Triangle", "Brush", "Angle", "Activity", "Atlas" }));
             foreach (string option in new[] { "triangleOptions", "angleOptions", "activityOptions", "brushOptions" })

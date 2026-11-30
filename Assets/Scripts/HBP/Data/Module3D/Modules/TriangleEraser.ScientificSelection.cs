@@ -48,11 +48,7 @@ namespace HBP.Data.Module3D
 
         internal UniTask SelectionWork { get; private set; } = UniTask.CompletedTask;
         public bool IsComputingSelection { get; private set; }
-        public bool CanSelectActivity(Column3D column) =>
-            column && column is not Column3DAnatomy && column.ActivityGenerator?.ProjectionGrid != null &&
-            m_Scene.Columns.Contains(column) && HasEditableSurface && !m_Scene.IsClosing &&
-            !m_Scene.IsSurfaceRepresentationTransitioning && !m_Scene.SceneInformation.GeometryNeedsUpdate &&
-            !m_Scene.IsActivityProjectionBusy && m_Scene.HasSurfaceActivityProjection && SurfaceGenerator.SupportsReadActivity;
+        public bool CanSelectActivity(Column3D column) => column && column is not Column3DAnatomy && column.ActivityGenerator?.ProjectionGrid != null && m_Scene.Columns.Contains(column) && HasEditableSurface && !m_Scene.IsClosing && !m_Scene.IsSurfaceRepresentationTransitioning && !m_Scene.SceneInformation.GeometryNeedsUpdate && !m_Scene.IsActivityProjectionBusy && m_Scene.HasSurfaceActivityProjection && SurfaceGenerator.SupportsReadActivity;
 
         public void GetAvailableAtlases(List<AtlasSource> available)
         {
@@ -64,9 +60,7 @@ namespace HBP.Data.Module3D
 
         public bool IsAtlasAvailable(AtlasSource source)
         {
-            if (!HasEditableSurface || m_Scene.IsClosing || m_Scene.SceneInformation.GeometryNeedsUpdate ||
-                m_Scene.IsSurfaceRepresentationTransitioning || m_Scene.MeshManager.ReferenceSurface == null ||
-                m_Scene.MeshManager.Meshes.Count == 0) return false;
+            if (!HasEditableSurface || m_Scene.IsClosing || m_Scene.SceneInformation.GeometryNeedsUpdate || m_Scene.IsSurfaceRepresentationTransitioning || m_Scene.MeshManager.ReferenceSurface == null || m_Scene.MeshManager.Meshes.Count == 0) return false;
             var mesh = m_Scene.MeshManager.SelectedMesh;
             return source switch
             {
@@ -176,6 +170,7 @@ namespace HBP.Data.Module3D
 
         private void AddAtlasRegion(AtlasRegionKey key, List<int> faces)
         {
+            if (HideErasedFaces) faces.RemoveAll(face => !CanSelectFace(face));
             var previous = m_AtlasRegions;
             m_AtlasRegions = new(previous) { [key] = new FaceChanges(faces, m_Visibility.Length) };
             Retouch(faces, previousRegions: previous);
