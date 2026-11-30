@@ -60,9 +60,16 @@ namespace HBP.Quest
 
     public static class QuestSiteSelection
     {
+#if DEVELOPMENT_BUILD && UNITY_ANDROID
+        internal static HBP.Core.Tools.GenericEvent<Base3DScene, Site> OnSelectingSiteForTiming { get; } = new();
+#endif
+
         public static bool TrySelect(Base3DScene scene, QuestSiteTarget target)
         {
             if (target == null || !target.IsEligible(scene) || scene.SelectedColumn == target.Column && target.Column.SelectedSite == target.Site) return false;
+#if DEVELOPMENT_BUILD && UNITY_ANDROID
+            OnSelectingSiteForTiming.Invoke(scene, target.Site);
+#endif
             scene.SelectSite(target.Column, target.Site);
             return target.Column.SelectedSite == target.Site;
         }

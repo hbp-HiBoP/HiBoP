@@ -185,6 +185,7 @@ GameObject:
   - component: {fileID: 1228038283444829597}
   - component: {fileID: 5440641051083795829}
   - component: {fileID: 1729005760510414115}
+  - component: {fileID: 6053733772547526100}
   m_Layer: 0
   m_Name: SignalsBody
   m_TagString: Untagged
@@ -260,6 +261,18 @@ MonoBehaviour:
   m_FlexibleWidth: -1
   m_FlexibleHeight: 1
   m_LayoutPriority: 1
+--- !u!225 &6053733772547526100
+CanvasGroup:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7505964673418108293}
+  m_Enabled: 1
+  m_Alpha: 1
+  m_Interactable: 1
+  m_BlocksRaycasts: 1
+  m_IgnoreParentGroups: 0
 --- !u!1001 &2394609430531294078
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -2079,6 +2092,7 @@ MonoBehaviour:
   status: {fileID: 8572818498357092879}
   graph: {fileID: 8099500524580564884}
   matrixGrid: {fileID: 2449248633794552079}
+  signalsBody: {fileID: 6053733772547526100}
   retry: {fileID: 8325235828708520931}
   memoryBudgetMiB: 128
 --- !u!224 &5736891427331218616 stripped

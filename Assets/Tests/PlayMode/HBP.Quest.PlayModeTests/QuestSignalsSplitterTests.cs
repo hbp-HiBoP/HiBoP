@@ -1,7 +1,10 @@
 #if UNITY_EDITOR
+using System;
+using System.Reflection;
 using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using HBP.Quest;
+using HBP.Sync;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
@@ -14,6 +17,42 @@ namespace HBP.Tests.Quest
 {
     public class QuestSignalsSplitterTests
     {
+        [Test]
+        public async Task CompleteSignalsStayHiddenUntilTheNextLayoutFrame()
+        {
+            var root = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Quest/UI/Quest Signals Window.prefab"));
+            try
+            {
+                var panel = root.GetComponent<QuestSignalsPanel>();
+                panel.enabled = false;
+                root.GetComponent<QuestWindowFollower>().enabled = false;
+                root.GetComponent<QuestWindow>().Open();
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                var body = (CanvasGroup)typeof(QuestSignalsPanel).GetField("signalsBody", flags).GetValue(panel);
+                var buffer = new SignalPresentationBuffer(Guid.NewGuid());
+                typeof(QuestSignalsPanel).GetField("buffer", flags).SetValue(panel, buffer);
+                var publish = typeof(QuestSignalsPanel).GetMethod("Publish", flags);
+                buffer.Published += snapshot => publish.Invoke(panel, new object[] { snapshot });
+                buffer.Receive(new SignalMessage
+                {
+                    Generation = buffer.Generation, Revision = 1, Kind = SignalMessageKind.Begin,
+                    Body = SignalSnapshotCodec.Encode(new SignalSnapshot { Revision = 1 })
+                });
+                buffer.Receive(new SignalMessage { Generation = buffer.Generation, Revision = 1, Kind = SignalMessageKind.Commit });
+
+                Assert.That(body.alpha, Is.Zero);
+                Assert.That(body.blocksRaycasts, Is.False);
+                await UniTask.NextFrame();
+                await UniTask.Yield(PlayerLoopTiming.LastPostLateUpdate);
+                Assert.That(body.alpha, Is.EqualTo(1));
+                Assert.That(body.blocksRaycasts, Is.True);
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
         [TestCase(50)]
         [TestCase(100)]
         [TestCase(150)]

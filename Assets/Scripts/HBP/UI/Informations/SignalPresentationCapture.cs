@@ -40,7 +40,7 @@ namespace HBP.UI.Informations
             var s = new SignalSnapshot
             {
                 Title = wrapper.Scene.Visualization.Name + " — " + string.Join(", ", p.Channels.Select(c => c.Channel + " (" + c.Patient.Name + ")")),
-                Revision = p.Revision, ActiveGraph = Mathf.Clamp(p.ActiveGraph, 0, Math.Max(0, p.Graphs.Length - 1)),
+                Revision = p.Revision,
                 Smooth = preferences.TrialSmoothing, Smooth2D = preferences.Smooth2D, SmoothingFactor = Math.Max(1, preferences.NumberOfIntermediateValues),
                 Format = (int)preferences.SubBlocFormat, TrialHeight = preferences.TrialHeight, TrialRatio = preferences.TrialRatio, BlocRatio = preferences.BlocRatio, ProtocolRatio = preferences.ProtocolRatio
             };
@@ -59,25 +59,36 @@ namespace HBP.UI.Informations
                 }
             }
 
-            Core.Data.RunningStatistics statistics = new();
-            foreach (var curve in p.AllCurves())
-                if (curve.Data != null)
-                    for (int i = 0; i < curve.Data.Count; i++)
-                        statistics.Add(curve.Data.GetOrdinate(i));
-            Vector2 yrange = p.UseDefaultRange ? Core.Data.StreamingStatistics.CalculateValueLimit(statistics, 5) : p.OrdinateRange;
-            s.Graphs = p.Graphs.Select((graph, i) =>
+            if (p.Graphs.Length != 0)
             {
+                int i = Mathf.Clamp(p.ActiveGraph, 0, p.Graphs.Length - 1);
+                var graph = p.Graphs[i];
+                Vector2 yrange = p.OrdinateRange;
+                if (p.UseDefaultRange)
+                {
+                    Core.Data.RunningStatistics statistics = new();
+                    foreach (var curve in p.AllCurves())
+                        if (curve.Data != null)
+                            for (int n = 0; n < curve.Data.Count; n++)
+                                statistics.Add(curve.Data.GetOrdinate(n));
+                    yrange = Core.Data.StreamingStatistics.CalculateValueLimit(statistics, 5);
+                }
+
                 Vector2 xrange = p.UseDefaultRange || i >= p.AbscissaRanges.Length ? graph.Item2.ToVector2() : p.AbscissaRanges[i];
                 var mapping = i < p.SubBlocsByColumn.Length ? p.SubBlocsByColumn[i].Item1 : Array.Empty<Tuple<Core.Data.Bloc, Core.Data.SubBloc>>();
                 var columns = p.Columns.Where(c => mapping.Any(m => m.Item1 == c.Data.Bloc)).ToArray();
-                return new SignalGraph
+                s.Graphs = new[]
                 {
-                    XMin = xrange.x, XMax = xrange.y, YMin = yrange.x, YMax = yrange.y,
-                    Curves = graph.Item1.Select(Curve).ToArray(),
-                    ColumnIds = columns.Select(c => wrapper.ColumnIdFor(c)).ToArray(),
-                    SubBlocIds = columns.Select(c => mapping.First(m => m.Item1 == c.Data.Bloc).Item2.ID).ToArray()
+                    new SignalGraph
+                    {
+                        XMin = xrange.x, XMax = xrange.y, YMin = yrange.x, YMax = yrange.y,
+                        Curves = graph.Item1.Select(Curve).ToArray(),
+                        ColumnIds = columns.Select(c => wrapper.ColumnIdFor(c)).ToArray(),
+                        SubBlocIds = columns.Select(c => mapping.First(m => m.Item1 == c.Data.Bloc).Item2.ID).ToArray()
+                    }
                 };
-            }).ToArray();
+            }
+
             var rows = new List<SignalMatrixRow>();
             foreach (var data in p.Matrices.Data)
             {
@@ -102,7 +113,7 @@ namespace HBP.UI.Informations
                         cell.End = sub.SubBlocProtocol.Window.End;
                         cell.Unit = sub.SubTrials[0].Data.Unit;
                         if (cell.Columns == 0) return cell;
-                        if (!keys.TryGetValue(sub, out string key))
+                        if (!keys.TryGetValue(sub, out string key) || !Resources.ContainsKey(key))
                         {
                             long bytes = (long)cell.Rows * cell.Columns * 4;
                             EnsureCaptureCapacity(bytes);
@@ -151,7 +162,7 @@ namespace HBP.UI.Informations
             if (curve.Data == null || curve.Data.Count == 0) return result;
             result.HasShape = curve.Data is ShapedCurveData;
             result.Thickness = curve.Data.Thickness;
-            if (!curveKeys.TryGetValue(curve.Data, out string key))
+            if (!curveKeys.TryGetValue(curve.Data, out string key) || !Resources.ContainsKey(key))
             {
                 EnsureCaptureCapacity((long)curve.Data.Count * 12);
                 var bytes = new byte[curve.Data.Count * 12];

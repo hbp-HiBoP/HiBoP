@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using NUnit.Framework;
 
@@ -20,10 +21,15 @@ namespace HBP.Sync.Tests
 
         private static SignalMessage Message(SignalMessageKind kind, long revision = 1, byte[] body = null, string key = "") => new() { Kind = kind, Generation = Generation, Revision = revision, Body = body ?? Array.Empty<byte>(), Key = key };
 
-        private static void Begin(SignalPresentationBuffer buffer, SignalSnapshot snapshot, string kind = "content")
+        private static void Begin(SignalPresentationBuffer buffer, SignalSnapshot snapshot, string kind = "content", SignalPresentationPart part = SignalPresentationPart.All, bool comparisonPending = false)
         {
-            buffer.Receive(Message(SignalMessageKind.Begin, snapshot.Revision, key: kind));
-            buffer.Receive(Message(SignalMessageKind.Manifest, snapshot.Revision, SignalSnapshotCodec.Encode(snapshot)));
+            var begin = Message(SignalMessageKind.Begin, snapshot.Revision, key: kind);
+            begin.Offset = (int)part;
+            begin.Total = comparisonPending ? 1 : 0;
+            if (part != SignalPresentationPart.All) begin.Body = SignalSnapshotCodec.Encode(snapshot);
+            buffer.Receive(begin);
+            if (part == SignalPresentationPart.All)
+                buffer.Receive(Message(SignalMessageKind.Manifest, snapshot.Revision, SignalSnapshotCodec.Encode(snapshot)));
         }
 
         private static void Resource(SignalPresentationBuffer buffer, string key = Key, long revision = 1)
@@ -73,6 +79,118 @@ namespace HBP.Sync.Tests
             buffer.Receive(Message(SignalMessageKind.Commit, 2));
             Assert.That(buffer.Current.Revision, Is.EqualTo(2));
             Assert.That(buffer.Resources[Key], Is.SameAs(samples));
+        }
+
+        [Test]
+        public void BatchedMatrixAndGraphPublishOnceWithExactSamples()
+        {
+            string curveKey = new('B', 64);
+            var snapshot = Snapshot();
+            snapshot.Graphs = new[] { new SignalGraph { Curves = new[] { new SignalCurve { Enabled = true, Resource = curveKey } } } };
+            var matrix = new[] { 10f, 20f };
+            var graph = new[] { 1f, 2f, 3f };
+            var matrixBytes = new byte[matrix.Length * sizeof(float)];
+            var graphBytes = new byte[graph.Length * sizeof(float)];
+            Buffer.BlockCopy(matrix, 0, matrixBytes, 0, matrixBytes.Length);
+            Buffer.BlockCopy(graph, 0, graphBytes, 0, graphBytes.Length);
+            var entries = new[]
+            {
+                new KeyValuePair<string, byte[]>(Key, matrixBytes),
+                new KeyValuePair<string, byte[]>(curveKey, graphBytes)
+            };
+            int length = sizeof(int) + 2 * SignalWire.BatchEntryHeaderBytes + matrixBytes.Length + graphBytes.Length;
+            var batch = Message(SignalMessageKind.ResourceBatch, body: SignalWire.EncodeResourceBatch(entries, length));
+            var buffer = new SignalPresentationBuffer(Generation);
+            int publications = 0;
+            buffer.Published += _ => publications++;
+            buffer.Receive(Message(SignalMessageKind.Begin, body: SignalSnapshotCodec.Encode(snapshot), key: "content"));
+            buffer.Receive(SignalWire.Decode(SignalWire.Encode(batch)));
+            Assert.That(publications, Is.Zero);
+            Assert.That(buffer.Current, Is.Null);
+
+            buffer.Receive(Message(SignalMessageKind.Commit));
+            Assert.That(publications, Is.EqualTo(1));
+            Assert.That(buffer.Current.Matrices, Has.Length.EqualTo(1));
+            Assert.That(buffer.Current.Graphs, Has.Length.EqualTo(1));
+            CollectionAssert.AreEqual(matrix, buffer.Resources[Key]);
+            CollectionAssert.AreEqual(graph, buffer.Resources[curveKey]);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void MatrixAndGraphPublishIndependentlyAndKeepTheOtherPart(bool comparison)
+        {
+            var buffer = new SignalPresentationBuffer(Generation);
+            Begin(buffer, Snapshot(), part: SignalPresentationPart.Matrix, comparisonPending: comparison);
+            Resource(buffer);
+            buffer.Receive(Message(SignalMessageKind.Commit));
+            Assert.That(buffer.Current.Matrices, Has.Length.EqualTo(1));
+            Assert.That(buffer.Current.Graphs, Is.Empty);
+            Assert.That(buffer.IsComplete, Is.False);
+            var matrices = buffer.Current.Matrices;
+            var samples = buffer.Resources[Key];
+
+            var graph = new SignalSnapshot { Revision = 1, Graphs = new[] { new SignalGraph() } };
+            Begin(buffer, graph, part: SignalPresentationPart.Graph);
+            buffer.Receive(Message(SignalMessageKind.Commit));
+            Assert.That(buffer.IsComplete, Is.EqualTo(!comparison));
+            Assert.That(buffer.Current.Graphs, Has.Length.EqualTo(1));
+            Assert.That(buffer.Current.Matrices, Is.SameAs(matrices));
+            Assert.That(buffer.Resources[Key], Is.SameAs(samples));
+
+            if (comparison)
+            {
+                var completeMatrix = Snapshot();
+                completeMatrix.Matrices = new[] { completeMatrix.Matrices[0], completeMatrix.Matrices[0] };
+                Begin(buffer, completeMatrix, part: SignalPresentationPart.Matrix);
+                buffer.Receive(Message(SignalMessageKind.Commit));
+                Assert.That(buffer.IsComplete, Is.True);
+                Assert.That(buffer.Current.Matrices, Has.Length.EqualTo(2));
+                Assert.That(buffer.Resources[Key], Is.SameAs(samples));
+            }
+
+            var settings = Snapshot(2);
+            settings.Matrices[0].Min = -10;
+            var graphs = buffer.Current.Graphs;
+            Begin(buffer, settings, part: SignalPresentationPart.Matrix);
+            buffer.Receive(Message(SignalMessageKind.Commit, 2));
+            Assert.That(buffer.Current.Graphs, Is.SameAs(graphs));
+            Assert.That(buffer.Resources[Key], Is.SameAs(samples));
+        }
+
+        [Test]
+        public void NewSelectionRejectsLateCommitAndDropsUnpublishedSamples()
+        {
+            var buffer = new SignalPresentationBuffer(Generation);
+            Begin(buffer, Snapshot(), part: SignalPresentationPart.Matrix);
+            Resource(buffer);
+            Guid current = Guid.NewGuid();
+            buffer.StartSelection(current);
+            buffer.Receive(Message(SignalMessageKind.Commit));
+            Assert.That(buffer.Generation, Is.EqualTo(current));
+            Assert.That(buffer.Current, Is.Null);
+            Assert.That(buffer.Resources, Is.Empty);
+        }
+
+        [Test]
+        public void FailedGraphLeavesTheCommittedMatrixAvailable()
+        {
+            var buffer = new SignalPresentationBuffer(Generation);
+            Begin(buffer, Snapshot(), part: SignalPresentationPart.Matrix);
+            Resource(buffer);
+            buffer.Receive(Message(SignalMessageKind.Commit));
+
+            Begin(buffer, new SignalSnapshot { Revision = 1 }, part: SignalPresentationPart.Graph);
+            var error = Message(SignalMessageKind.Error, key: "Graph failed.");
+            error.Offset = (int)SignalPresentationPart.Graph;
+            string receivedError = null;
+            buffer.PartFailed += value => receivedError = value;
+            buffer.Receive(error);
+
+            Assert.That(receivedError, Is.EqualTo(error.Key));
+            Assert.That(buffer.IsComplete, Is.True);
+            Assert.That(buffer.Current.Matrices, Has.Length.EqualTo(1));
+            Assert.That(buffer.Resources, Contains.Key(Key));
         }
 
         [Test]
