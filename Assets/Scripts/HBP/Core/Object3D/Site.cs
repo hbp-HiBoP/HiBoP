@@ -50,9 +50,22 @@ namespace HBP.Core.Object3D
         /// <summary>
         /// Full ID of this site
         /// </summary>
+        private string m_CachedPatientID, m_CachedName, m_FullID;
+
         public string FullID
         {
-            get { return PatientID + "_" + Name; }
+            get
+            {
+                string patientID = PatientID;
+                if (m_FullID == null || m_CachedPatientID != patientID || m_CachedName != Name)
+                {
+                    m_CachedPatientID = patientID;
+                    m_CachedName = Name;
+                    m_FullID = patientID + "_" + Name;
+                }
+
+                return m_FullID;
+            }
         }
 
         public string FullName
@@ -407,17 +420,35 @@ namespace HBP.Core.Object3D
         /// <summary>
         /// Information about this site (common to all sites with the same ID in the scene)
         /// </summary>
-        public SiteInformation Information { get; set; }
+        private SiteInformation m_Information;
+
+        public SiteInformation Information
+        {
+            get => m_Information ??= new();
+            set => m_Information = value;
+        }
 
         /// <summary>
         /// State of this site (one per site)
         /// </summary>
-        public SiteState State { get; set; }
+        private SiteState m_State;
+
+        public SiteState State
+        {
+            get => m_State ??= new();
+            set => m_State = value;
+        }
 
         /// <summary>
         /// Configuration of this site
         /// </summary>
-        public Data.SiteConfiguration Configuration { get; set; }
+        private Data.SiteConfiguration m_Configuration;
+
+        public Data.SiteConfiguration Configuration
+        {
+            get => m_Configuration ??= new();
+            set => m_Configuration = value;
+        }
 
         /// <summary>
         /// Associated data
@@ -444,17 +475,6 @@ namespace HBP.Core.Object3D
         /// Event called when loading or reseting the configuration of this site
         /// </summary>
         public UnityEvent OnChangeConfiguration = new();
-
-        #endregion
-
-        #region Private Methods
-
-        private void Awake()
-        {
-            Information = new SiteInformation();
-            State = new SiteState();
-            Configuration = new Data.SiteConfiguration();
-        }
 
         #endregion
 

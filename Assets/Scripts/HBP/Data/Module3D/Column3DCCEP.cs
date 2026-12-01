@@ -226,6 +226,7 @@ namespace HBP.Data.Module3D
                     site.State.IsMasked = false;
                 }
             }
+
             DynamicParameters.RefreshSpanValues(this);
         }
 
@@ -515,10 +516,10 @@ namespace HBP.Data.Module3D
         /// Update the sites of this column (when changing the implantation of the scene)
         /// </summary>
         /// <param name="implantation">Selected implantation</param>
-        /// <param name="sceneSitePatientParent">List of the patient parent of the sites as instantiated in the scene</param>
-        public override void UpdateSites(Implantation3D implantation, List<GameObject> sceneSitePatientParent)
+        /// <param name="displayedObjects">Prepared site layout and prefab for this scene</param>
+        public override void UpdateSites(Implantation3D implantation, DisplayedObjects displayedObjects)
         {
-            base.UpdateSites(implantation, sceneSitePatientParent);
+            base.UpdateSites(implantation, displayedObjects);
             Sources = Sites.Where(s => ColumnCCEPData.Data.ProcessedValuesByChannelIDByStimulatedChannelID.Keys.Contains(s.Information.FullID)).ToList();
         }
 

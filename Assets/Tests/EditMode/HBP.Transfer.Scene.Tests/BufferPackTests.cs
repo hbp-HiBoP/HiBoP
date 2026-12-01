@@ -220,6 +220,36 @@ namespace HBP.Tests.Transfer
             if (version == 4) Assert.That(Directory.GetFiles(target.DirectoryPath).Length, Is.EqualTo(4));
         }
 
+        [TestCase(ScenePayload.FormatVersion)]
+        [TestCase(ScenePayload.GroupedBufferFormatVersion)]
+        public void MultiPatientDisplayTransfersFilterAndProjectionValuesWithoutTrialSamples(int version)
+        {
+            using var source = new SceneArchive(Path.Combine(root, "source"), deferResourceWrites: true)
+            {
+                DetachCapture = true, CaptureMultiPatientDisplay = true
+            };
+            var payload = PreparedSceneArchiveTests.Fixture(source);
+            payload.Version = version;
+            var original = (IEEGColumn)payload.Visualization.Columns[1];
+            var sub = original.Bloc.SubBlocs.Single();
+            original.Data.StatisticsByChannelID["patient_A1"] = new BlocChannelStatistics(new ChannelTrialStat(new()
+            {
+                [sub] = new ChannelSubTrialStat { Values = new[] { 3f }, SEM = new[] { .25f } }
+            }, 10, 5));
+            byte[] metadata = source.CaptureDetachedMetadata(payload).Encode(source);
+            string path = Path.Combine(root, "multi.zip");
+            source.WriteCaptured(metadata, path);
+            using var target = new SceneArchive(Path.Combine(root, "target"), true, source.Globals);
+            var received = ((IEEGColumn)target.Read(path).Visualization.Columns[1]).Data;
+            Assert.That(received.DataByChannelID, Is.Empty);
+            Assert.That(received.ProcessedValuesByChannel["patient_A1"], Is.EqualTo(original.Data.ProcessedValuesByChannel["patient_A1"]));
+            var stat = received.StatisticsByChannelID["patient_A1"].Trial.ChannelSubTrialBySubBloc[sub];
+            Assert.That(stat.Values, Is.EqualTo(new[] { 3f }));
+            Assert.That(stat.SEM, Is.Null);
+            Assert.That(original.Data.DataByChannelID["patient_A1"].Trials, Is.Not.Empty);
+            Assert.That(original.Data.StatisticsByChannelID["patient_A1"].Trial.ChannelSubTrialBySubBloc[sub].SEM, Is.EqualTo(new[] { .25f }));
+        }
+
         [TestCase(false, true, false)]
         [TestCase(true, true, false)]
         [TestCase(true, false, false)]

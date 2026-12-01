@@ -109,12 +109,13 @@ namespace HBP.Data.Module3D
         {
             UnityEngine.Profiling.Profiler.BeginSample("update_sites_size_and_color_arrays");
 
+            TemporalSample? sample = null;
             for (int ii = 0; ii < Sites.Count; ++ii)
             {
                 if ((Sites[ii].State.IsOutOfROI && !showAllSites) || Sites[ii].State.IsMasked)
                     continue;
 
-                var appearance = EvaluateSiteActivity(ii);
+                var appearance = EvaluateSiteActivity(ii, ref sample);
                 m_ElectrodesPositiveColor[ii] = appearance.Type == SiteType.Positive;
                 m_ElectrodesSizeScale[ii] = Vector3.one * appearance.Scale;
             }
@@ -154,21 +155,21 @@ namespace HBP.Data.Module3D
             return () => generator.ComputeCalibratedActivity(sites, distance, values, length, siteCount, influenceRule, middle, minimum, maximum);
         }
 
-        public override void Initialize(int idColumn, Column baseColumn, Core.Object3D.Implantation3D implantation, List<GameObject> sceneSitePatientParent)
+        public override void Initialize(int idColumn, Column baseColumn, Core.Object3D.Implantation3D implantation, DisplayedObjects displayedObjects)
         {
             // Base initialization updates sites and can publish threshold changes.
             ActivityGenerator = new Core.DLL.IEEGGenerator();
-            base.Initialize(idColumn, baseColumn, implantation, sceneSitePatientParent);
+            base.Initialize(idColumn, baseColumn, implantation, displayedObjects);
         }
 
         /// <summary>
         /// Update the sites of this column (when changing the implantation of the scene)
         /// </summary>
         /// <param name="implantation">Selected implantation</param>
-        /// <param name="sceneSitePatientParent">List of the patient parent of the sites as instantiated in the scene</param>
-        public override void UpdateSites(Core.Object3D.Implantation3D implantation, List<GameObject> sceneSitePatientParent)
+        /// <param name="displayedObjects">Prepared site layout and prefab for this scene</param>
+        public override void UpdateSites(Core.Object3D.Implantation3D implantation, DisplayedObjects displayedObjects)
         {
-            base.UpdateSites(implantation, sceneSitePatientParent);
+            base.UpdateSites(implantation, displayedObjects);
 
             m_ElectrodesSizeScale = new List<Vector3>(RawElectrodes.NumberOfSites);
             m_ElectrodesPositiveColor = new List<bool>(RawElectrodes.NumberOfSites);
@@ -199,10 +200,11 @@ namespace HBP.Data.Module3D
         /// <param name="isGeneratorUpToDate">Is the activity generator up to date ?</param>
         public override void UpdateSitesRendering(bool showAllSites, bool hideBlacklistedSites, bool isGeneratorUpToDate, float gain)
         {
+            TemporalSample? sample = null;
             for (int i = 0; i < Sites.Count; ++i)
             {
                 Core.Object3D.Site site = Sites[i];
-                var appearance = EvaluateSiteAppearance(i, showAllSites, hideBlacklistedSites, isGeneratorUpToDate);
+                var appearance = EvaluateSiteAppearance(i, showAllSites, hideBlacklistedSites, isGeneratorUpToDate, ref sample);
                 if (!appearance.Visible)
                 {
                     // Preserve the previous hidden-blacklist transform behavior.
@@ -218,9 +220,10 @@ namespace HBP.Data.Module3D
             }
         }
 
-        private Core.Object3D.SiteAppearance EvaluateSiteActivity(int index)
+        private Core.Object3D.SiteAppearance EvaluateSiteActivity(int index, ref TemporalSample? sample)
         {
-            float value = CurrentProjectionSample.Evaluate(ActivityValuesBySiteID[index]);
+            sample ??= CurrentProjectionSample;
+            float value = sample.Value.Evaluate(ActivityValuesBySiteID[index]);
             return Core.Object3D.SiteAppearance.FromActivity(value, DynamicParameters.SpanMin, DynamicParameters.Middle, DynamicParameters.SpanMax);
         }
 
@@ -228,8 +231,14 @@ namespace HBP.Data.Module3D
         /// Call synchronously with the other prepared column reads on the Unity thread.</summary>
         public Core.Object3D.SiteAppearance EvaluateSiteAppearance(int index, bool showAllSites, bool hideBlacklistedSites, bool isGeneratorUpToDate)
         {
+            TemporalSample? sample = null;
+            return EvaluateSiteAppearance(index, showAllSites, hideBlacklistedSites, isGeneratorUpToDate, ref sample);
+        }
+
+        private Core.Object3D.SiteAppearance EvaluateSiteAppearance(int index, bool showAllSites, bool hideBlacklistedSites, bool isGeneratorUpToDate, ref TemporalSample? sample)
+        {
             var state = Sites[index].State;
-            var activity = state.IsMasked || (state.IsOutOfROI && !showAllSites) ? default : EvaluateSiteActivity(index);
+            var activity = state.IsMasked || (state.IsOutOfROI && !showAllSites) ? default : EvaluateSiteActivity(index, ref sample);
             return Core.Object3D.SiteAppearance.Resolve(state.IsMasked || (state.IsOutOfROI && !showAllSites) ? 1 : activity.Scale, activity.Type == SiteType.Positive, state.IsMasked, state.IsOutOfROI, state.IsFiltered, state.IsBlackListed, showAllSites, hideBlacklistedSites, isGeneratorUpToDate);
         }
 

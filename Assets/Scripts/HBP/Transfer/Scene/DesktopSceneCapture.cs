@@ -271,6 +271,7 @@ namespace HBP.Transfer.Scene
             // caches serve future single-patient scenes, outside the current Quest contract.
             Visualization model;
             model = (Visualization)scene.Visualization.Clone();
+            archive.CaptureMultiPatientDisplay = model.Patients.Count > 1;
             model.Configuration = scene.CaptureConfiguration();
             var payload = new ScenePayload
             {

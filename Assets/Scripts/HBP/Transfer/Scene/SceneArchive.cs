@@ -48,6 +48,7 @@ namespace HBP.Transfer.Scene
         private BufferPack pack = new();
         private bool packedBuffers;
         internal bool DetachCapture { get; set; }
+        internal bool CaptureMultiPatientDisplay { get; set; }
         internal long MaximumOwnedCaptureBytes { get; set; } = long.MaxValue;
         internal long CapturedResourceBytes => capturedBufferBytes;
 

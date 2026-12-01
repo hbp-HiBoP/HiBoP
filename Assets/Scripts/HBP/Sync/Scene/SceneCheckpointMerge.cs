@@ -95,7 +95,8 @@ namespace HBP.Sync.Scene
                 byte[] prefix = Encoding.UTF8.GetBytes(key + "\0" + cell.Section);
                 sha.TransformBlock(prefix, 0, prefix.Length, prefix, 0);
                 sha.TransformFinalBlock(cell.Bytes, 0, cell.Bytes.Length);
-                for (int i = 0; i < m_Hash.Length; i++) m_Hash[i] ^= sha.Hash[i];
+                byte[] digest = sha.Hash;
+                for (int i = 0; i < m_Hash.Length; i++) m_Hash[i] ^= digest[i];
             }
 
             Mix(previous);

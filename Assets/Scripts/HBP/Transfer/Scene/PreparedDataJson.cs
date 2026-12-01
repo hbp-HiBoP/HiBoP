@@ -82,6 +82,10 @@ namespace HBP.Transfer.Scene
                     foreach (var field in current.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
                     {
                         if (field.Name == "m_PinnedDataInfos" || typeof(UnityEventBase).IsAssignableFrom(field.FieldType) || typeof(Delegate).IsAssignableFrom(field.FieldType) || field.FieldType == typeof(IconicScenario)) continue;
+                        // The received timelines and processed samples are already prepared. The
+                        // Desktop owns multi-patient trial operations and streams the selected graph.
+                        // An omitted trial dictionary is constructed empty by the existing reader.
+                        if (archive?.CaptureMultiPatientDisplay == true && ((type == typeof(IEEGData) && field.Name is "<DataByChannelID>k__BackingField" or "<EventStatistics>k__BackingField" or "m_FrequencyByChannelID") || (type == typeof(ChannelSubTrialStat) && field.Name == "<SEM>k__BackingField"))) continue;
                         var property = base.CreateProperty(field, MemberSerialization.Fields);
                         property.Readable = property.Writable = true;
                         if (type == typeof(IEEGData) && archive?.CompactSignals == true)

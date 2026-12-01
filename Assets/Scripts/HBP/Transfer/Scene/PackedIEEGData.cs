@@ -196,7 +196,7 @@ namespace HBP.Transfer.Scene
                     writer.Write(item.Value.TotalNumberOfSubTrials);
                     writer.Write(item.Value.NumberOfFoundSubTrials);
                     WriteSamples(writer, item.Value.Values);
-                    WriteSamples(writer, item.Value.SEM);
+                    WriteSamples(writer, archive.CaptureMultiPatientDisplay ? null : item.Value.SEM);
                 }
             }
         }

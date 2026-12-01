@@ -1278,7 +1278,7 @@ namespace HBP.Data.Module3D
         {
             UnityEngine.Profiling.Profiler.BeginSample("ComputeGUICutTextures");
             Column3D column = SelectedColumn;
-            if (column)
+            if (column && m_DesktopPresentation)
             {
                 column.CutTextures.CreateGUIMRITextures(Cuts);
                 foreach (Core.Object3D.Cut cut in Cuts)
@@ -1839,7 +1839,7 @@ namespace HBP.Data.Module3D
             column.SetRenderLayer(m_DesktopPresentation ? m_DesktopPresentation.GetColumnLayer(Columns.Count) : LayerMask.LayerToName(column.gameObject.layer));
             try
             {
-                column.Initialize(Columns.Count, baseColumn, m_ImplantationManager.SelectedImplantation, m_DisplayedObjects.SitesPatientParent);
+                column.Initialize(Columns.Count, baseColumn, m_ImplantationManager.SelectedImplantation, m_DisplayedObjects);
             }
             catch (Exception error) when (error is not HBPException && error is not OperationCanceledException)
             {
@@ -2539,8 +2539,7 @@ namespace HBP.Data.Module3D
         {
             RequireColumn(column);
             if (IsSurfaceRepresentationTransitioning) return;
-            bool selecting = m_TriangleEraser.IsClickAvailable && !m_ROIManager.ROICreationMode &&
-                (m_TriangleEraser.Mode != TriangleSelectionMode.Activity || m_TriangleEraser.CanSelectActivity(column));
+            bool selecting = m_TriangleEraser.IsClickAvailable && !m_ROIManager.ROICreationMode && (m_TriangleEraser.Mode != TriangleSelectionMode.Activity || m_TriangleEraser.CanSelectActivity(column));
             bool full = selecting || m_TriangleEraser.MeshHasInvisibleTriangles || (m_ROIManager.ROICreationMode && !m_MeshManager.CanClipBrainSurface);
             RaycastHitResult raycastResult = RaycastDesktop(ray, column, full, out RaycastHit hit, out int face, out Vector3 hitPoint, out float surfaceDistance, includeErased: selecting);
 

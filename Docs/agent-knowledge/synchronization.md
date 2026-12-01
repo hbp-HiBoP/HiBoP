@@ -85,9 +85,12 @@ Packaging and update identity are covered in [Builds and distribution](builds-an
 
 The transfer format is distinct from Desktop project persistence. Capture all
 ordered columns and dependencies needed by their existing functionality: useful
-patient/site metadata, modality data, trials/statistics, every required time
+patient/site metadata, modality data, the required trials/statistics, every required time
 sample, units/masks, configurations, selections, cuts/ROI and available anatomy.
-Do not reduce recordings to means or transfer an unrelated whole project. A
+Multi-patient iEEG deliveries keep the complete processed projection timeline, units
+and activity filter values. Individual iEEG trials for new offline correlations and
+standard-error curves for Desktop-served graphs are omitted. Single-patient
+deliveries retain their trials. Do not transfer an unrelated whole project. A
 multi-patient scene does not require individual patient anatomy it cannot display;
 opening a derived single-patient scene prepares that anatomy separately.
 
