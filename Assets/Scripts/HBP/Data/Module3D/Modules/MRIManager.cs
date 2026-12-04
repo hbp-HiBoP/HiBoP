@@ -156,6 +156,7 @@ namespace HBP.Data.Module3D
             if (mriID == -1 || (onlyIfAlreadyLoaded && !MRIs[mriID].IsLoaded)) mriID = 0;
 
             bool selectionChanged = SelectedMRIID != mriID;
+            if (!selectionChanged && m_Scene.ActivityProjectionGrid != null) return;
             SelectedMRIID = mriID;
             if (selectionChanged) OnResourceSelectionChanged.Invoke();
             VolumeCenter = SelectedMRI.Volume.Center;

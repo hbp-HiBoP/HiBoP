@@ -83,8 +83,10 @@ Do not invent an extra `ActivityField` wrapper without a distinct lifetime need.
 | Change | Invalidate |
 |---|---|
 | Reference volume or grid dimension/interpolation | Grid, field and dependent bindings |
-| Activity values, sites/implantation, source/mode, ROI/mask, influence radius | Field on the existing grid |
-| Surface or hemisphere geometry | Surface binding/UV, preserving field and timeline |
+| Replacement implantation or CCEP source/mode | Clear displayed activity and invalidate the field on the existing grid |
+| Active ROI, scientific site mask, influence radius or distance rule | Keep the last field visible and navigable until recalculation starts |
+| Different selected mesh | Clear displayed activity and timeline, invalidate the field and surface binding, retain the volume grid |
+| Hemisphere selection on the same mesh | Surface binding/UV, preserving field and timeline |
 | Triangle visibility/eraser | Mesh/mask and existing UV application, not field/stencils |
 | Cut geometry | Cut sampling/textures |
 | Time selection, alpha, palette or display calibration | Display sampling/colors, not already computed raw field |
@@ -92,8 +94,8 @@ Do not invent an extra `ActivityField` wrapper without a distinct lifetime need.
 Cache keys cover these inputs. Surface bindings include geometry identity/version
 and interpolation. `Surface.GeometryVersion` changes with vertex positions
 (replacement, merge, transform), not UV, color, normals, triangle visibility or
-appearance. Keep genuine CCEP source/mode invalidation; do not invalidate simply
-because a compatible mesh changes. Direct `FMRIManager` overlays are a separate
+appearance. Activity-based triangle selection reads the displayed field, including
+a retained stale field. Direct `FMRIManager` overlays are a separate
 path; changing activity projection does not authorize unifying them or restoring
 the removed `GeneratorSurface` compatibility layer.
 
@@ -107,8 +109,9 @@ means invalid vertices exceed `max(32, floor(totalVertices * 0.01))`.
 
 Selecting a surface or volume is silent. A manual calculation with zero or
 significantly partial coverage offers Continue/Cancel. Automatic calculation
-waits silently until compatible geometry or explicit authorization; retain the
-stale indication. Continue applies only to the current grid/surface version pair.
+waits silently until compatible geometry or explicit authorization. A previous
+field still on display keeps its stale indication. Continue applies only to the
+current grid/surface version pair.
 If geometry changes while the dialog is open, validate the new pair again.
 
 ### NIfTI and Localizer export

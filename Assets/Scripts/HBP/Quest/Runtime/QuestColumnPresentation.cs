@@ -23,7 +23,7 @@ namespace HBP.Quest
         public Transform ScientificFrame => scientificFrame;
         public Column3D Column { get; private set; }
         public QuestAnatomyManipulator Manipulator => manipulator;
-        internal bool HasProjectedTimeline => scene != null && !scene.IsClosing && Column?.NavigationTimeline is { Length: > 1 } && scene.HasSurfaceActivityProjection;
+        internal bool HasProjectedTimeline => scene != null && !scene.IsClosing && Column?.NavigationTimeline is { Length: > 1 } && scene.HasProjectedActivity;
         internal bool HasTimeline => presentation is { ShowTimeline: true, SurfaceHidden: false } && HasProjectedTimeline;
 
         internal void BindTimeline(QuestAnatomyView owner, QuestAnatomyView.Presentation state)

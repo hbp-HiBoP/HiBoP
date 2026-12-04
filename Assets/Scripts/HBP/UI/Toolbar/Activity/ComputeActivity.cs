@@ -60,10 +60,8 @@ namespace HBP.UI.Toolbar
         /// </summary>
         public override void UpdateInteractable()
         {
-            bool isGeneratorUpToDate = SelectedScene.IsGeneratorUpToDate;
-
             m_Compute.interactable = SelectedScene.CanComputeFunctionalValues && !m_ProjectionConfirmationPending;
-            m_Remove.interactable = isGeneratorUpToDate;
+            m_Remove.interactable = SelectedScene.ProjectionRequested;
         }
 
         private async UniTask RequestComputationAsync()

@@ -913,8 +913,8 @@ namespace HBP.Sync.Tests
                 Assert.That(questFixture.Scene.IsActivityProjectionBusy, Is.True, "Quest must retain its scope while its local worker is running.");
                 Assert.That(desktopFixture.Scene.IsGeneratorUpToDate, Is.False);
                 Assert.That(questFixture.Scene.IsGeneratorUpToDate, Is.False);
-                Assert.That(desktopFixture.Scene.ProjectionState, Is.EqualTo(ActivityProjectionState.Stale));
-                Assert.That(questFixture.Scene.ProjectionState, Is.EqualTo(ActivityProjectionState.Stale));
+                Assert.That(desktopFixture.Scene.ProjectionState, Is.EqualTo(ActivityProjectionState.Absent));
+                Assert.That(questFixture.Scene.ProjectionState, Is.EqualTo(ActivityProjectionState.Absent));
                 Assert.That(desktopFixture.Scene.BrainMaterials.BrainMaterial.GetInt("_Activity"), Is.Zero);
                 Assert.That(questFixture.Scene.BrainMaterials.BrainMaterial.GetInt("_Activity"), Is.Zero);
 

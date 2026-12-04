@@ -121,7 +121,7 @@ namespace HBP.UI.Toolbar
         public override void UpdateInteractable()
         {
             bool isColumnDynamicOrFMRI = SelectedColumn?.NavigationTimeline != null;
-            bool areAmplitudesComputed = SelectedScene.IsGeneratorUpToDate;
+            bool areAmplitudesComputed = SelectedScene.HasProjectedActivity;
 
             m_Slider.interactable = isColumnDynamicOrFMRI && areAmplitudesComputed;
         }
@@ -131,7 +131,7 @@ namespace HBP.UI.Toolbar
         /// </summary>
         public override void UpdateStatus()
         {
-            if ((SelectedColumn?.NavigationTimeline != null) && SelectedScene.IsGeneratorUpToDate)
+            if ((SelectedColumn?.NavigationTimeline != null) && SelectedScene.HasProjectedActivity)
             {
                 ShowSubTimelines();
             }

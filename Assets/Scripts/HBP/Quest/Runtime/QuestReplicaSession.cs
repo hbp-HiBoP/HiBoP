@@ -738,7 +738,7 @@ namespace HBP.Quest
                 Debug.LogWarning("Quest could not retain the activity-projection request: " + exception.Message);
                 m_ActiveActivityProjectionJob = null;
                 active.Dispose();
-                m_Scene.CancelActivityProjection();
+                m_Scene.CancelPendingActivityProjectionRequest();
             }
 
             return true;
@@ -793,7 +793,7 @@ namespace HBP.Quest
                         // Desktop rejected the request before admitting a paired job. Clear the explicit
                         // request so Update does not resend it on every frame; a new user request can retry.
                         if (control.Kind != ActivityProjectionControlKind.Ready)
-                            m_Scene.CancelActivityProjection();
+                            m_Scene.CancelPendingActivityProjectionRequest();
                         terminalTarget.Terminals.MarkLocalTerminal();
                         terminalTarget.Terminals.MarkRemoteTerminal();
                         TryFinishQuestActivityProjection(terminalTarget);
@@ -977,7 +977,8 @@ namespace HBP.Quest
             }
 
             if (!active.Cancellation.IsCancellationRequested) active.Cancellation.Cancel();
-            m_Scene.CancelActivityProjection();
+            if (active.LocalStarted) m_Scene.CancelActivityProjection();
+            else m_Scene.CancelPendingActivityProjectionRequest();
             if (!active.LocalStarted || !m_Scene.IsActivityProjectionComputing)
                 CompleteLocalActivityProjection(active, ActivityProjectionCompletionKind.Cancelled);
         }

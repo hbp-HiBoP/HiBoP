@@ -55,7 +55,7 @@ namespace HBP.Data.Module3D
                     m_SelectedROI.SetVisibility(true);
                 }
 
-                UpdateROIMasks();
+                UpdateROIMasks(changed);
                 if (changed) OnActiveRoiChanged.Invoke(m_SelectedROI);
             }
         }
@@ -103,13 +103,13 @@ namespace HBP.Data.Module3D
                 m_Scene.OnUpdateROI.Invoke();
                 Module3DMain.OnRequestUpdateInToolbar.Invoke();
             });
-            roi.OnChangeNumberOfSpheres.AddListener(() => { UpdateROIMasks(); });
+            roi.OnChangeNumberOfSpheres.AddListener(() => { UpdateROIMasks(roi == SelectedROI); });
             roi.OnChangeSphereParameters.AddListener(() =>
             {
                 IsUpdatingSphereDefinition = true;
                 try
                 {
-                    UpdateROIMasks();
+                    UpdateROIMasks(roi == SelectedROI);
                 }
                 finally
                 {
@@ -118,7 +118,6 @@ namespace HBP.Data.Module3D
             });
             roi.OnChangeSphereSelectionState.AddListener(() => { Module3DMain.OnRequestUpdateInToolbar.Invoke(); });
             ROIs.Add(roi);
-            UpdateROIMasks();
             SelectedROI = ROIs.Last();
             OnRoiAdded.Invoke(roi);
 
@@ -171,7 +170,6 @@ namespace HBP.Data.Module3D
             }
 
             ROIs.Clear();
-            UpdateROIMasks();
             SelectedROI = null;
         }
 
@@ -189,33 +187,23 @@ namespace HBP.Data.Module3D
         /// <summary>
         /// Update the ROI mask for this column
         /// </summary>
-        public void UpdateROIMasks()
+        public void UpdateROIMasks() => UpdateROIMasks(false);
+
+        private void UpdateROIMasks(bool activeDefinitionChanged)
         {
-            if (SelectedROI == null)
+            bool maskChanged = false;
+            foreach (var column in m_Scene.Columns)
+            foreach (var site in column.Sites)
             {
-                foreach (var column in m_Scene.Columns)
-                {
-                    for (int ii = 0; ii < column.Sites.Count; ++ii)
-                        column.Sites[ii].State.IsOutOfROI = true;
-                }
-            }
-            else
-            {
-                foreach (var column in m_Scene.Columns)
-                {
-                    bool[] maskROI = new bool[column.Sites.Count];
-
-                    // update mask ROI
-                    for (int ii = 0; ii < maskROI.Length; ++ii)
-                        maskROI[ii] = column.Sites[ii].State.IsOutOfROI;
-
-                    SelectedROI.UpdateMask(column.Sites, maskROI);
-                    for (int ii = 0; ii < column.Sites.Count; ++ii)
-                        column.Sites[ii].State.IsOutOfROI = maskROI[ii];
-                }
+                bool outside = SelectedROI == null || !SelectedROI.Contains(site.Information.DefaultPosition);
+                if (site.State.IsOutOfROI == outside) continue;
+                site.State.IsOutOfROI = outside;
+                maskChanged = true;
             }
 
-            m_Scene.InvalidateActivityField(false);
+            if (activeDefinitionChanged || (maskChanged && SelectedROI != null))
+                m_Scene.InvalidateActivityField(clearRenderedActivity: false);
+            if (maskChanged) m_Scene.SceneInformation.SitesNeedUpdate = true;
             m_Scene.OnUpdateROI.Invoke();
             Module3DMain.OnRequestUpdateInToolbar.Invoke();
         }

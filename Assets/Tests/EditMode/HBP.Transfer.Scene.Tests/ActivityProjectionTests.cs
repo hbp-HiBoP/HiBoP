@@ -71,7 +71,7 @@ namespace HBP.Tests.Transfer.Scene
             Assert.That(HBP.Sync.Scene.ActivityProjectionAdmission.RequiresSensitiveAdmission(new SetSiteBlacklist(columnId, siteId, true)), Is.True);
             Assert.That(HBP.Sync.Scene.ActivityProjectionAdmission.RequiresSensitiveAdmission(new SetInfluenceDistance(columnId, 25f)), Is.True);
             Assert.That(HBP.Sync.Scene.ActivityProjectionAdmission.RequiresSensitiveAdmission(new SetSelectedColumn(columnId)), Is.False);
-            Assert.That(HBP.Sync.Scene.ActivityProjectionAdmission.RequiresSensitiveAdmission(new SetSceneBoolean(SceneBooleanProperty.ShowAllSites, true), new SetSceneBoolean(SceneBooleanProperty.ShowAllSites, false)), Is.True);
+            Assert.That(HBP.Sync.Scene.ActivityProjectionAdmission.RequiresSensitiveAdmission(new SetSceneBoolean(SceneBooleanProperty.ShowAllSites, true), new SetSceneBoolean(SceneBooleanProperty.ShowAllSites, false)), Is.False);
             Assert.That(HBP.Sync.Scene.ActivityProjectionAdmission.RequiresSensitiveAdmission(new SetSceneBoolean(SceneBooleanProperty.ShowAllSites, false), new SetSceneBoolean(SceneBooleanProperty.ShowAllSites, false)), Is.False);
 
             var current = new SetSiteConfigurationBatch(new[] { Assignment(columnId, siteId, blacklisted: false, highlighted: true) });

@@ -818,9 +818,7 @@ namespace HBP.Sync.Scene
                 if (!keySuperseded)
                 {
                     if (IsPreparedGeometryMutation(canonical.Mutation)) ApplyCanonicalGeometry(canonical.Mutation, canonical.OperationId, canonical.CanonicalSequence);
-                    else if (!PendingCutResetSupersedes(canonical.Mutation) &&
-                             (!matchesOptimistic || canonical.Mutation is SetSelectedColumn or SetSelectedSite { ReplacementCuts: null } or SetCutDefinition or SetRoiSphereDefinition || ObjectStructureNeedsReplay(canonical.Mutation)) &&
-                             !HasPendingObjectDeletion(canonical.Mutation, canonical.OperationId))
+                    else if (!PendingCutResetSupersedes(canonical.Mutation) && (!matchesOptimistic || canonical.Mutation is SetSelectedColumn or SetSelectedSite { ReplacementCuts: null } or SetCutDefinition or SetRoiSphereDefinition || ObjectStructureNeedsReplay(canonical.Mutation)) && !HasPendingObjectDeletion(canonical.Mutation, canonical.OperationId))
                         m_Boundary.Apply(canonical.Mutation, MutationApplicationOrigin.Remote, canonical.OperationId);
                 }
 
@@ -896,7 +894,6 @@ namespace HBP.Sync.Scene
             {
                 SetMeshDisplay display = (SetMeshDisplay)mutation;
                 m_Boundary.Apply(mutation, MutationApplicationOrigin.Remote, operationId);
-                m_Boundary.RebuildSynchronizedGeometry(operationId);
                 // Representation changes preserve erasure on the same original topology.
                 if (m_CanonicalMeshDisplay == null || !m_CanonicalMeshDisplay.MeshId.Equals(display.MeshId) || m_CanonicalMeshDisplay.Part != display.Part)
                     m_CanonicalTopologySequence = Math.Max(m_CanonicalTopologySequence, sequence);
@@ -927,7 +924,6 @@ namespace HBP.Sync.Scene
                 if (overlay is SetMeshDisplay mesh)
                 {
                     m_Boundary.ApplyOptimisticReplay(mesh, new OperationId(m_PendingGeometryOrder[i]));
-                    m_Boundary.RebuildSynchronizedGeometry(operationId);
                     RestoreCanonicalTriangleMask(operationId);
                 }
                 else if (overlay is ApplyTriangleMask mask && m_Boundary.IsSelectedTriangleTopology(mask))
@@ -1032,9 +1028,7 @@ namespace HBP.Sync.Scene
             if (!keySuperseded)
             {
                 if (IsPreparedGeometryMutation(correction.AuthoritativeMutation)) ApplyCanonicalGeometry(correction.AuthoritativeMutation, correction.OperationId, correction.CanonicalSequence);
-                else if (!PendingCutResetSupersedes(correction.AuthoritativeMutation) &&
-                         (!matchesOptimistic || correction.AuthoritativeMutation is SetSelectedColumn or SetSelectedSite { ReplacementCuts: null } or SetCutDefinition or SetRoiSphereDefinition) &&
-                         !HasPendingObjectDeletion(correction.AuthoritativeMutation, correction.OperationId))
+                else if (!PendingCutResetSupersedes(correction.AuthoritativeMutation) && (!matchesOptimistic || correction.AuthoritativeMutation is SetSelectedColumn or SetSelectedSite { ReplacementCuts: null } or SetCutDefinition or SetRoiSphereDefinition) && !HasPendingObjectDeletion(correction.AuthoritativeMutation, correction.OperationId))
                     m_Boundary.ApplyCorrection(correction.AuthoritativeMutation, correction.OperationId);
             }
 
@@ -1119,9 +1113,7 @@ namespace HBP.Sync.Scene
             }
 
             var proposal = new QuestMutationProposal(m_SceneId, m_IncarnationId, operationId, m_LastObservedCanonicalSequence, mutation);
-            bool isObjectEdit = IsCutEdit(mutation) || IsRoiEdit(mutation) || IsCutResetIntent(mutation) ||
-                mutation is SetSelectedSite && (m_ObjectEditInFlight != null && m_Pending.TryGetValue(m_ObjectEditInFlight.Value, out var inFlight) &&
-                IsCutResetIntent(MutationPayloadCodec.Decode(inFlight.Payload)) || m_WaitingObjectEdits.Any(item => IsCutResetIntent(item.Mutation)));
+            bool isObjectEdit = IsCutEdit(mutation) || IsRoiEdit(mutation) || IsCutResetIntent(mutation) || mutation is SetSelectedSite && (m_ObjectEditInFlight != null && m_Pending.TryGetValue(m_ObjectEditInFlight.Value, out var inFlight) && IsCutResetIntent(MutationPayloadCodec.Decode(inFlight.Payload)) || m_WaitingObjectEdits.Any(item => IsCutResetIntent(item.Mutation)));
             if (isObjectEdit) PrepareObjectEdit(ref proposal);
             SelectionLane selection = mutation switch
             {
@@ -1284,8 +1276,7 @@ namespace HBP.Sync.Scene
 
         private static bool IsCutEdit(Mutation mutation) => mutation is SetCutDefinition || mutation is CreateCut || mutation is DeleteCut || mutation is SetCutOrder;
 
-        private bool PendingCutResetSupersedes(Mutation mutation) =>
-            IsCutEdit(mutation) && m_WaitingObjectEdits.Any(proposal => proposal.Mutation.ReplacementCuts != null);
+        private bool PendingCutResetSupersedes(Mutation mutation) => IsCutEdit(mutation) && m_WaitingObjectEdits.Any(proposal => proposal.Mutation.ReplacementCuts != null);
 
         private bool WasCutCheckpointSuperseded(Mutation mutation, ulong sequence) => (IsCutEdit(mutation) || mutation.ReplacementCuts != null) && m_CutCheckpointSequence != 0 && sequence <= m_CutCheckpointSequence;
 
@@ -1426,9 +1417,7 @@ namespace HBP.Sync.Scene
                     mutation = MergeRoiSphere(confirmed, sphereDesired, m_ObjectEditFields[waiting.OperationId.Value]);
                     m_Boundary.ApplyOptimisticReplay(mutation, waiting.OperationId);
                 }
-                else if ((m_Boundary.CutResetTargetChanged(mutation) &&
-                          !m_WaitingObjectEdits.Any(item => IsCutResetIntent(item.Mutation) || item.Mutation is SetSelectedSite)) ||
-                         ObjectStructureNeedsReplay(mutation))
+                else if ((m_Boundary.CutResetTargetChanged(mutation) && !m_WaitingObjectEdits.Any(item => IsCutResetIntent(item.Mutation) || item.Mutation is SetSelectedSite)) || ObjectStructureNeedsReplay(mutation))
                 {
                     // A complete checkpoint can replace an unsent optimistic roster edit too.
                     try
@@ -1854,16 +1843,13 @@ namespace HBP.Sync.Scene
                 foreach (Mutation child in transaction.Mutations)
                 {
                     Mutation childCurrentValue = null;
-                    if (currentValueResolver != null && (child is SetSceneBoolean || child is SetSiteConfigurationBatch))
+                    if (currentValueResolver != null && child is SetSiteConfigurationBatch)
                         childCurrentValue = currentValueResolver(child);
                     if (RequiresSensitiveAdmission(child, childCurrentValue, currentValueResolver)) return true;
                 }
 
                 return false;
             }
-
-            if (mutation is SetSceneBoolean sceneBoolean)
-                return sceneBoolean.Property == SceneBooleanProperty.ShowAllSites && currentValue is SetSceneBoolean currentBoolean && currentBoolean.Value != sceneBoolean.Value;
 
             if (mutation is SetSiteConfigurationBatch siteBatch)
                 return BlacklistChanged(siteBatch, currentValue as SetSiteConfigurationBatch);

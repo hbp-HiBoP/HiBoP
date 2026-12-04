@@ -1670,7 +1670,7 @@ namespace HBP.Tests.Transfer.Scene
                 Assert.That(scene.TryBeginActivityProjection(out ActivityProjectionInputLease leaseA), Is.True);
                 scene.CancelActivityProjection();
                 Assert.That(scene.IsCurrentActivityProjection(leaseA), Is.False);
-                Assert.That(scene.ProjectionState, Is.EqualTo(ActivityProjectionState.Stale));
+                Assert.That(scene.ProjectionState, Is.EqualTo(ActivityProjectionState.Absent));
                 Assert.That(scene.ExplicitProjectionRequestPending, Is.False);
                 SetPrivateField(scene, "m_UpdatingGenerators", false);
 
@@ -1713,7 +1713,7 @@ namespace HBP.Tests.Transfer.Scene
                 scene.InitializeAutomaticActivityProjection(automaticPolicyEnabled: true);
 
                 Assert.That(scene.ProjectionRequested, Is.True);
-                Assert.That(scene.ProjectionState, Is.EqualTo(ActivityProjectionState.Stale));
+                Assert.That(scene.ProjectionState, Is.EqualTo(ActivityProjectionState.Absent));
                 Assert.That(scene.SceneInformation.GeneratorNeedsUpdate, Is.True);
                 Assert.That(scene.SceneInformation.GeneratorUpdateRequested, Is.False);
                 Assert.That(scene.ShouldStartActivityProjection(automaticPolicyEnabled: true), Is.True);
@@ -2121,7 +2121,7 @@ namespace HBP.Tests.Transfer.Scene
         }
 
         [Test]
-        public void ScenePresentationCheckpoint_AppliesShowAllMaskPolicyWithoutEcho()
+        public void ScenePresentationCheckpoint_AppliesSiteVisibilityWithoutInvalidatingActivityOrEchoing()
         {
             using var source = new BoundSceneFixture();
             using var target = new BoundSceneFixture();
@@ -2191,10 +2191,10 @@ namespace HBP.Tests.Transfer.Scene
             Assert.That(target.Scene.AtlasManager.AtlasAlpha, Is.EqualTo(0.4f));
             Assert.That(target.Scene.BrainMaterials.Alpha, Is.EqualTo(0.6f));
             Assert.That(targetMutations, Is.Empty);
-            Assert.That(target.Scene.SceneInformation.GeneratorNeedsUpdate, Is.True);
+            Assert.That(target.Scene.SceneInformation.GeneratorNeedsUpdate, Is.False);
             Assert.That(target.Scene.SceneInformation.ProjectionGridNeedsUpdate, Is.False);
             Assert.That(target.Scene.SceneInformation.GeometryNeedsUpdate, Is.False);
-            Assert.That(target.Scene.ActivityInputGeneration, Is.EqualTo(inputGeneration + 1));
+            Assert.That(target.Scene.ActivityInputGeneration, Is.EqualTo(inputGeneration));
         }
 
         [Test]
@@ -2216,11 +2216,12 @@ namespace HBP.Tests.Transfer.Scene
             Assert.That(fixture.DynamicColumn.DynamicParameters.InfluenceDistance, Is.EqualTo(42.5f));
             Assert.That(proposals, Is.Empty, "Remote application must not echo a T11 operation.");
 
+            bool outside = fixture.Site.State.IsOutOfROI;
             ulong inputGeneration = fixture.Scene.ActivityInputGeneration;
             fixture.Boundary.Apply(new SetSceneBoolean(SceneBooleanProperty.ShowAllSites, true), MutationApplicationOrigin.Remote, T09Operation(353));
             Assert.That(fixture.Scene.ShowAllSites, Is.True);
-            Assert.That(fixture.Site.State.IsOutOfROI, Is.True);
-            Assert.That(fixture.Scene.ActivityInputGeneration, Is.EqualTo(inputGeneration + 1), "ShowAllSites must invalidate the effective ROI mask once.");
+            Assert.That(fixture.Site.State.IsOutOfROI, Is.EqualTo(outside));
+            Assert.That(fixture.Scene.ActivityInputGeneration, Is.EqualTo(inputGeneration));
         }
 
         [Test]
@@ -3205,8 +3206,8 @@ namespace HBP.Tests.Transfer.Scene
             Assert.That(target.Column.ActivityAlpha, Is.EqualTo(0.35f));
             Assert.That(appliedProposals, Is.Empty);
             Assert.That(target.Scene.ProjectionGeneration, Is.EqualTo(projectionGeneration));
-            Assert.That(target.Scene.ActivityInputGeneration, Is.EqualTo(activityInputGeneration + 1));
-            Assert.That(target.Scene.SceneInformation.GeneratorNeedsUpdate, Is.True, "ShowAllSites changes the effective ROI mask and invalidates activity inputs.");
+            Assert.That(target.Scene.ActivityInputGeneration, Is.EqualTo(activityInputGeneration));
+            Assert.That(target.Scene.SceneInformation.GeneratorNeedsUpdate, Is.False, "Showing all sites keeps the scientific ROI mask.");
             Assert.That(target.Scene.SceneInformation.ProjectionGridNeedsUpdate, Is.False);
             Assert.That(target.Scene.SceneInformation.SurfaceProjectionNeedsUpdate, Is.False);
         }

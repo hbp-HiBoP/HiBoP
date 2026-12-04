@@ -334,7 +334,7 @@ namespace HBP.UI.Informations
 
         void OnChangeSelectedColumn(Column3D column)
         {
-            if (column is Column3DDynamic dynamicColumn && Scene.IsGeneratorUpToDate)
+            if (column is Column3DDynamic dynamicColumn && Scene.HasProjectedActivity)
             {
                 if (column is Column3DCCEP ccepColumn && !ccepColumn.IsSourceSiteSelected) return;
 

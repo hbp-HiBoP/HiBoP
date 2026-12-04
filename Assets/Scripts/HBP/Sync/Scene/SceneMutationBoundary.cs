@@ -3499,10 +3499,13 @@ namespace HBP.Sync.Scene
         private void ApplyMeshDisplay(SetMeshDisplay value)
         {
             Mesh3D mesh = m_ResourceCatalog.ResolveMesh(value.MeshId.Value);
+            m_Scene.EnsurePreparedGeometryReadyForSynchronization();
             m_Scene.MeshManager.SelectPrepared(mesh);
             MeshPart part = value.Part switch { MutationMeshPart.Left => MeshPart.Left, MutationMeshPart.Right => MeshPart.Right, _ => MeshPart.Both };
             m_Scene.MeshManager.SelectMeshPart(part);
             m_Scene.MeshManager.SelectRepresentation(value.Representation == MutationSurfaceRepresentation.Inflated ? Core.Object3D.SurfaceRepresentation.Inflated : Core.Object3D.SurfaceRepresentation.Anatomical);
+            // The next mutation can validate or capture a mask before the next frame.
+            m_Scene.RebuildPreparedGeometryForSynchronization();
         }
 
         private SetMeshDisplay CreateMeshDisplayMutation()

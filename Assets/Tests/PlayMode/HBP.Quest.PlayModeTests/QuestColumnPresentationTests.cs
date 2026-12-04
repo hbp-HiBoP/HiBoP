@@ -251,6 +251,10 @@ namespace HBP.Tests.Quest
                 second.RefreshTimeline(0, headset.GetComponent<Camera>());
                 Assert.That(firstTimeline.gameObject.activeSelf && secondTimeline.gameObject.activeSelf, Is.True);
                 Assert.That(firstTimeline.transform.position.y, Is.LessThan(first.Columns[0].Manipulator.GrabCenter.y));
+                first.Scene.InvalidateActivityField(clearRenderedActivity: false);
+                Assert.That(first.Scene.ProjectionState, Is.EqualTo(ActivityProjectionState.Stale));
+                first.RefreshTimeline(0, headset.GetComponent<Camera>());
+                Assert.That(firstTimeline.gameObject.activeSelf, Is.True, "The retained projection remains navigable.");
                 first.View.SetTimelineVisibility(first.Scene, false);
                 Assert.That(firstTimeline.gameObject.activeSelf, Is.False);
                 Assert.That(secondTimeline.gameObject.activeSelf, Is.True);
@@ -314,6 +318,7 @@ namespace HBP.Tests.Quest
                 secondary.OnPointerExit(hover);
                 var source = f.Columns[0].Column.NavigationTimeline;
                 var other = f.Columns[1].Column.NavigationTimeline;
+                f.Scene.InvalidateActivityField(clearRenderedActivity: false);
                 step.onEndEdit.Invoke("3");
                 plus.onClick.Invoke();
                 loop.isOn = true;
@@ -527,6 +532,7 @@ namespace HBP.Tests.Quest
                 mode.value = 3;
                 Assert.That(firstEraser.Mode, Is.EqualTo(TriangleSelectionMode.Activity));
                 Assert.That(panel.CapturesGrip, Is.True);
+                first.Scene.InvalidateActivityField(clearRenderedActivity: false);
                 mode.Show();
                 await UniTask.NextFrame();
                 var popup = mode.transform.Find("Dropdown List");
@@ -688,7 +694,6 @@ namespace HBP.Tests.Quest
             {
                 Scene.AllowCurrentSurfaceProjection();
                 typeof(Base3DScene).GetField("m_ProjectionState", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(Scene, state);
-                typeof(Base3DScene).GetField("m_IsGeneratorUpToDate", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(Scene, state == ActivityProjectionState.Ready);
             }
 
             public void Dispose()

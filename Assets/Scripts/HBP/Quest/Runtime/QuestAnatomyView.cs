@@ -388,7 +388,6 @@ namespace HBP.Quest
         {
             if (Scene != null && Scene.IsVisible)
             {
-                Scene.InvalidateActivityField();
                 Scene.UpdateGenerator();
             }
         }

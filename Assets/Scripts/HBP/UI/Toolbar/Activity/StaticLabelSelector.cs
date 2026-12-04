@@ -45,9 +45,9 @@ namespace HBP.UI.Toolbar
         public override void UpdateInteractable()
         {
             bool isColumnStatic = SelectedColumn is Column3DStatic;
-            bool isGeneratorUpToDate = SelectedScene.IsGeneratorUpToDate;
+            bool hasProjectedActivity = SelectedScene.HasProjectedActivity;
 
-            m_Dropdown.gameObject.SetActive(isColumnStatic && isGeneratorUpToDate);
+            m_Dropdown.gameObject.SetActive(isColumnStatic && hasProjectedActivity);
         }
 
         /// <summary>

@@ -128,7 +128,9 @@ namespace HBP.Data.Module3D
         public void Select(string implantationName)
         {
             int implantationID = Implantations.FindIndex(i => i.Name == implantationName);
-            SelectedImplantationID = implantationID > 0 ? implantationID : 0;
+            int index = implantationID > 0 ? implantationID : 0;
+            if (SelectedImplantationID == index && m_Scene.SceneInformation.CompletelyLoaded) return;
+            SelectedImplantationID = index;
             RebuildSites(SelectedImplantation);
             if (m_Scene.ColumnsIEEG.Exists(column => column.CorrelationBySitePair.Count > 0 || column.CorrelationMeanBySitePair.Count > 0)) m_Scene.ResetCorrelations();
 
@@ -192,7 +194,7 @@ namespace HBP.Data.Module3D
 
                 // Send Event
                 SiteInformationDisplayMode displayMode;
-                if (m_Scene.IsGeneratorUpToDate)
+                if (m_Scene.HasProjectedActivity)
                 {
                     if (column is Column3DCCEP)
                     {

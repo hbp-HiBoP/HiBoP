@@ -446,7 +446,6 @@ namespace HBP.Data.Module3D
             {
                 if (m_ShowAllSites == value) return;
                 m_ShowAllSites = value;
-                m_ROIManager?.UpdateROIMasks();
                 SceneInformation.SitesNeedUpdate = true;
                 OnSharedStateChanged.Invoke();
             }
@@ -620,8 +619,6 @@ namespace HBP.Data.Module3D
         private readonly Dictionary<Column3D, Dictionary<string, int>> m_PendingGeneratorUpdateIndexes = new();
         private UniTask m_GeneratorWork = UniTask.CompletedTask;
 
-        private bool m_IsGeneratorUpToDate = false;
-
         private bool m_ProjectionRequested;
         private bool m_InitialAutomaticProjectionRequestInitialized;
         private bool m_ExplicitProjectionRequestPending;
@@ -643,7 +640,10 @@ namespace HBP.Data.Module3D
 
         public ActivityProjectionState ProjectionState => m_ProjectionState;
 
-        public bool HasSurfaceActivityProjection => IsGeneratorUpToDate && ProjectionState == ActivityProjectionState.Ready && CanProjectActivityOnCurrentSurface();
+        /// <summary>A completed field is available for display and navigation, including while its inputs are stale.</summary>
+        public bool HasProjectedActivity => ProjectionState is ActivityProjectionState.Ready or ActivityProjectionState.Stale;
+
+        public bool HasSurfaceActivityProjection => HasProjectedActivity && CanProjectActivityOnCurrentSurface();
         public ulong ProjectionGeneration => m_ProjectionGeneration;
         public ulong ActivityInputGeneration => m_ActivityInputGeneration;
         public bool ExplicitProjectionRequestPending => m_ExplicitProjectionRequestPending;
@@ -665,7 +665,6 @@ namespace HBP.Data.Module3D
             {
                 m_ExplicitProjectionRequestPending = true;
                 m_ActivityProjectionAutoStartSuppressed = false;
-                m_ProjectionState = ActivityProjectionState.Stale;
                 SceneInformation.GeneratorNeedsUpdate = true;
                 SceneInformation.GeneratorUpdateRequested = true;
             }
@@ -675,7 +674,6 @@ namespace HBP.Data.Module3D
                 m_ExplicitProjectionRequestPending = false;
                 m_ActivityProjectionAutoStartSuppressed = true;
                 SceneInformation.GeneratorUpdateRequested = false;
-                m_ProjectionState = ActivityProjectionState.Absent;
                 InvalidateActivityField();
             }
         }
@@ -688,7 +686,6 @@ namespace HBP.Data.Module3D
             if (!wasRequested) OnProjectionRequestedChanged.Invoke(true);
             m_ExplicitProjectionRequestPending = true;
             m_ActivityProjectionAutoStartSuppressed = false;
-            m_ProjectionState = ActivityProjectionState.Stale;
             SceneInformation.GeneratorNeedsUpdate = true;
             SceneInformation.GeneratorUpdateRequested = true;
         }
@@ -702,7 +699,6 @@ namespace HBP.Data.Module3D
 
             m_ProjectionRequested = true;
             OnProjectionRequestedChanged.Invoke(true);
-            m_ProjectionState = ActivityProjectionState.Stale;
             SceneInformation.GeneratorNeedsUpdate = true;
         }
 
@@ -732,9 +728,8 @@ namespace HBP.Data.Module3D
             if (!wasRequested) OnProjectionRequestedChanged.Invoke(true);
             m_ExplicitProjectionRequestPending = explicitRequest;
             m_ActivityProjectionAutoStartSuppressed = false;
-            m_ProjectionState = ActivityProjectionState.Stale;
             SceneInformation.GeneratorNeedsUpdate = true;
-            SceneInformation.GeneratorUpdateRequested = true;
+            SceneInformation.GeneratorUpdateRequested = explicitRequest;
         }
 
         /// <summary>Reserves the two-peer busy scope without blocking this job's own native calculation.</summary>
@@ -797,13 +792,12 @@ namespace HBP.Data.Module3D
             ++m_ProjectionGeneration;
             lease = new ActivityProjectionInputLease(m_ProjectionGeneration, m_ActivityInputGeneration, Columns.ToArray());
             m_ActiveActivityProjection = lease;
-            m_ProjectionState = ActivityProjectionState.Computing;
             m_UpdatingGenerators = true;
-            UpdateActivityProjectionBusyState();
             m_ExplicitProjectionRequestPending = false;
             SceneInformation.GeneratorNeedsUpdate = false;
             SceneInformation.GeneratorUpdateRequested = false;
-            SetGeneratorUpToDate(false, preserveTimelineState: false);
+            SetRenderedProjection(ActivityProjectionState.Computing);
+            UpdateActivityProjectionBusyState();
             return true;
         }
 
@@ -814,7 +808,7 @@ namespace HBP.Data.Module3D
 
         internal bool ShouldStartActivityProjection(bool automaticPolicyEnabled)
         {
-            return ProjectionRequested && SceneInformation.GeneratorNeedsUpdate && !SceneInformation.GeometryNeedsUpdate && !SceneInformation.ProjectionGridNeedsUpdate && !SceneInformation.SurfaceProjectionNeedsUpdate && !m_ConfiguredGeometryPending && (m_ExplicitProjectionRequestPending || (!m_ActivityProjectionAutoStartSuppressed && m_ProjectionState == ActivityProjectionState.Stale && automaticPolicyEnabled));
+            return ProjectionRequested && SceneInformation.GeneratorNeedsUpdate && !SceneInformation.GeometryNeedsUpdate && !SceneInformation.ProjectionGridNeedsUpdate && !SceneInformation.SurfaceProjectionNeedsUpdate && !m_ConfiguredGeometryPending && (m_ExplicitProjectionRequestPending || (!m_ActivityProjectionAutoStartSuppressed && m_ProjectionState != ActivityProjectionState.Failed && automaticPolicyEnabled));
         }
 
         private sealed class SensitiveActivityOperationScope : IDisposable
@@ -852,17 +846,22 @@ namespace HBP.Data.Module3D
         /// </summary>
         public bool IsGeneratorUpToDate
         {
-            get { return m_IsGeneratorUpToDate; }
-            set => SetGeneratorUpToDate(value, false);
+            get => ProjectionState == ActivityProjectionState.Ready;
+            set => SetRenderedProjection(value ? ActivityProjectionState.Ready : ActivityProjectionState.Absent);
         }
 
-        private void SetGeneratorUpToDate(bool value, bool preserveTimelineState)
+        private void SetProjectionState(ActivityProjectionState state)
         {
-            m_IsGeneratorUpToDate = value;
-            if (value)
-                m_ProjectionState = ActivityProjectionState.Ready;
-            else if (m_ProjectionState != ActivityProjectionState.Computing)
-                m_ProjectionState = ProjectionRequested ? ActivityProjectionState.Stale : ActivityProjectionState.Absent;
+            bool wasStale = ProjectionState == ActivityProjectionState.Stale;
+            m_ProjectionState = state;
+            bool stale = state == ActivityProjectionState.Stale;
+            if (stale != wasStale) OnIEEGOutdated.Invoke(stale);
+        }
+
+        private void SetRenderedProjection(ActivityProjectionState state, bool preserveTimelineState = false)
+        {
+            SetProjectionState(state);
+            bool value = HasProjectedActivity;
             BrainMaterials.SetActivity(value);
             if (!value) SceneInformation.BaseCutTexturesNeedUpdate = true;
             if (!value && !preserveTimelineState)
@@ -890,8 +889,12 @@ namespace HBP.Data.Module3D
             }
 
             SceneInformation.FunctionalSurfaceNeedsUpdate = true;
+            SceneInformation.SitesNeedUpdate = true;
             foreach (Column3D column in Columns)
+            {
                 column.SurfaceNeedsUpdate = true;
+                if (!value && column is Column3DAnatomy anatomy) anatomy.AnatomyParameters.PublishProjectionMaximum(null);
+            }
 
             OnUpdateGeneratorState.Invoke(value);
             Module3DMain.OnRequestUpdateInToolbar.Invoke();
@@ -1160,19 +1163,6 @@ namespace HBP.Data.Module3D
 
         #region Private Methods
 
-        private void OnEnable()
-        {
-            if (Visualization != null)
-            {
-                Core.DLL.ActivityProjectionSettings.OnChanged.AddListener(InvalidateProjectionGrid);
-            }
-        }
-
-        private void OnDisable()
-        {
-            Core.DLL.ActivityProjectionSettings.OnChanged.RemoveListener(InvalidateProjectionGrid);
-        }
-
         private void Update()
         {
             if (!SceneInformation.Initialized || m_DestroyRequested) return;
@@ -1183,6 +1173,7 @@ namespace HBP.Data.Module3D
                 SceneInformation.CompletelyLoaded = true;
                 OnSceneCompletelyLoaded.Invoke();
                 m_ObservedPreferences = PersistentDataManager.UserPreferences;
+                m_ObservedInfluenceRule = m_ObservedPreferences.Visualization._3D.SiteInfluenceByDistance;
                 m_ObservedPreferences.OnSavePreferences.AddListener(PreferencesChanged);
                 if (Visualization.Configuration.FirstColumnToSelect >= 0 && Visualization.Configuration.FirstColumnToSelect < Columns.Count)
                 {
@@ -1253,7 +1244,7 @@ namespace HBP.Data.Module3D
                 if (sharedAtlasCuts == null)
                 {
                     if (m_FMRIManager.DisplayFMRI) m_FMRIManager.ColorCuts(column);
-                    else if (m_IsGeneratorUpToDate) column.CutTextures.ColorCutsTexturesWithActivity();
+                    else if (HasProjectedActivity) column.CutTextures.ColorCutsTexturesWithActivity();
                 }
 
                 for (int i = 0; i < Cuts.Count; ++i)
@@ -1294,7 +1285,7 @@ namespace HBP.Data.Module3D
         private void ComputeFunctionalSurface()
         {
             UnityEngine.Profiling.Profiler.BeginSample("ComputeFunctionalSurface");
-            bool canProjectActivity = m_IsGeneratorUpToDate && CanProjectActivityOnCurrentSurface();
+            bool canProjectActivity = HasProjectedActivity && CanProjectActivityOnCurrentSurface();
             if (canProjectActivity)
             {
                 foreach (Column3D col in Columns)
@@ -1409,8 +1400,6 @@ namespace HBP.Data.Module3D
             SceneInformation.FunctionalCutTexturesNeedUpdate = true;
             SceneInformation.FunctionalSurfaceNeedsUpdate = true;
             SceneInformation.SitesNeedUpdate = true;
-
-            OnIEEGOutdated.Invoke(false);
         }
 
         public IReadOnlyList<Core.Object3D.Site> GetSelectedSitesForInformation()
@@ -1524,9 +1513,14 @@ namespace HBP.Data.Module3D
         /// <summary>Rebuild prepared topology before applying synchronized triangle masks.</summary>
         public void RebuildPreparedGeometryForSynchronization()
         {
-            if (m_DestroyRequested || m_UpdatingGenerators || m_ConfiguredGeometryPending)
-                throw new InvalidOperationException("The prepared geometry is not ready for synchronized application.");
+            EnsurePreparedGeometryReadyForSynchronization();
             if (SceneInformation.GeometryNeedsUpdate) UpdateGeometry();
+        }
+
+        public void EnsurePreparedGeometryReadyForSynchronization()
+        {
+            if (!CanApplyPreparedState || m_UpdatingGenerators)
+                throw new InvalidOperationException("The prepared geometry is not ready for synchronized application.");
         }
 
         /// <summary>Safe typed scene operations remain admissible while activity computes.</summary>
@@ -1618,7 +1612,7 @@ namespace HBP.Data.Module3D
         {
             foreach (Column3D column in Columns)
             {
-                column.UpdateSitesRendering(m_ShowAllSites, m_HideBlacklistedSites, m_IsGeneratorUpToDate, m_SiteGain);
+                column.UpdateSitesRendering(m_ShowAllSites, m_HideBlacklistedSites, HasProjectedActivity, m_SiteGain);
             }
 
             SceneInformation.SitesNeedUpdate = false;
@@ -2273,7 +2267,6 @@ namespace HBP.Data.Module3D
             if (!coordinated && ActivityProjectionStartHandler?.Invoke() == true)
                 return true;
 
-            OnIEEGOutdated.Invoke(false);
             if (!TryBeginActivityProjection(out ActivityProjectionInputLease lease)) return false;
             ComputeGenerators(lease).Forget();
             return true;
@@ -2292,12 +2285,17 @@ namespace HBP.Data.Module3D
         {
             ++m_ProjectionGeneration;
             m_ActiveActivityProjection = null;
+            SetRenderedProjection(ActivityProjectionState.Absent, preserveTimelineState: true);
+            CancelPendingActivityProjectionRequest();
+        }
+
+        /// <summary>A request rejected before local computation leaves the displayed field intact.</summary>
+        public void CancelPendingActivityProjectionRequest()
+        {
             m_ExplicitProjectionRequestPending = false;
             m_ActivityProjectionAutoStartSuppressed = true;
             SceneInformation.GeneratorUpdateRequested = false;
-            SceneInformation.GeneratorNeedsUpdate = true;
-            m_ProjectionState = ProjectionRequested ? ActivityProjectionState.Stale : ActivityProjectionState.Absent;
-            SetGeneratorUpToDate(false, preserveTimelineState: true);
+            SceneInformation.GeneratorNeedsUpdate = !IsGeneratorUpToDate;
         }
 
         /// <summary>
@@ -2313,16 +2311,16 @@ namespace HBP.Data.Module3D
         {
             ++m_ActivityInputGeneration;
             m_ActivityProjectionAutoStartSuppressed = false;
-            m_ProjectionState = ProjectionRequested ? ActivityProjectionState.Stale : ActivityProjectionState.Absent;
             SceneInformation.GeneratorNeedsUpdate = true;
             SceneInformation.SitesNeedUpdate = true;
             if (clearRenderedActivity)
             {
-                IsGeneratorUpToDate = false;
-                SceneInformation.BaseCutTexturesNeedUpdate = true;
+                SetRenderedProjection(ActivityProjectionState.Absent);
             }
-
-            OnIEEGOutdated.Invoke(true);
+            else
+            {
+                SetProjectionState(HasProjectedActivity ? ActivityProjectionState.Stale : ActivityProjectionState.Absent);
+            }
         }
 
         public void InvalidateProjectionGrid()
@@ -2679,9 +2677,13 @@ namespace HBP.Data.Module3D
                 token.ThrowIfCancellationRequested();
                 if (IsClosing) throw new ObjectDisposedException(Name);
                 if (m_PreparationError != null) throw new InvalidOperationException("Common scene preparation failed.", m_PreparationError);
-                bool geometryReady = SceneInformation.CompletelyLoaded && !SceneInformation.GeometryNeedsUpdate && !SceneInformation.ProjectionGridNeedsUpdate && !SceneInformation.SurfaceProjectionNeedsUpdate;
-                bool explicitProjectionInProgress = m_ExplicitProjectionRequestPending || m_ProjectionState == ActivityProjectionState.Computing;
-                if (geometryReady && !explicitProjectionInProgress && (IsGeneratorUpToDate || !CanComputeFunctionalValues || (!SceneInformation.GeneratorUpdateRequested && !AutomaticActivityComputationEnabled)) && !m_UpdatingGenerators && m_DensityReferenceWork.Status.IsCompleted() && !NeedsDensityReferencePreparation() && !SceneInformation.SitesNeedUpdate && !SceneInformation.CutsNeedUpdate && !SceneInformation.BaseCutTexturesNeedUpdate && !SceneInformation.FunctionalCutTexturesNeedUpdate && !SceneInformation.GUICutTexturesNeedUpdate && !SceneInformation.FunctionalSurfaceNeedsUpdate) return;
+                bool geometryReady = SceneInformation.CompletelyLoaded && !m_ConfiguredGeometryPending && !SceneInformation.GeometryNeedsUpdate && !SceneInformation.ProjectionGridNeedsUpdate && !SceneInformation.SurfaceProjectionNeedsUpdate;
+                if (geometryReady && !m_UpdatingGenerators && m_DensityReferenceWork.Status.IsCompleted() && !NeedsDensityReferencePreparation())
+                {
+                    bool projectionPending = CanComputeFunctionalValues && (m_ExplicitProjectionRequestPending || ShouldStartActivityProjection(automaticPolicyEnabled: true) && AutomaticActivityComputationEnabled);
+                    if (!projectionPending && !SceneInformation.SitesNeedUpdate && !SceneInformation.CutsNeedUpdate && !SceneInformation.BaseCutTexturesNeedUpdate && !SceneInformation.FunctionalCutTexturesNeedUpdate && !SceneInformation.GUICutTexturesNeedUpdate && !SceneInformation.FunctionalSurfaceNeedsUpdate) return;
+                }
+
                 await UniTask.Yield();
             }
         }
@@ -3176,7 +3178,7 @@ namespace HBP.Data.Module3D
             catch (Exception exception)
             {
                 m_PreparationError = exception;
-                if (IsCurrentActivityProjection(lease)) m_ProjectionState = ActivityProjectionState.Failed;
+                if (IsCurrentActivityProjection(lease)) SetProjectionState(ActivityProjectionState.Failed);
                 if (ReferenceEquals(lease, m_ActiveActivityProjection)) m_ActiveActivityProjection = null;
                 throw;
             }
@@ -3192,7 +3194,7 @@ namespace HBP.Data.Module3D
                     catch (Exception exception)
                     {
                         m_PreparationError = exception;
-                        if (IsCurrentActivityProjection(lease)) m_ProjectionState = ActivityProjectionState.Failed;
+                        if (IsCurrentActivityProjection(lease)) SetProjectionState(ActivityProjectionState.Failed);
                         if (ReferenceEquals(lease, m_ActiveActivityProjection)) m_ActiveActivityProjection = null;
                         throw;
                     }
@@ -3206,7 +3208,7 @@ namespace HBP.Data.Module3D
             if (succeeded && IsCurrentActivityProjection(lease) && !SceneInformation.GeneratorNeedsUpdate)
                 FinalizeGeneratorsComputing();
             else if (ReferenceEquals(lease, m_ActiveActivityProjection) && m_ProjectionState == ActivityProjectionState.Computing)
-                m_ProjectionState = ActivityProjectionState.Failed;
+                SetProjectionState(ActivityProjectionState.Absent);
 
             if (ReferenceEquals(lease, m_ActiveActivityProjection)) m_ActiveActivityProjection = null;
         }

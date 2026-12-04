@@ -285,7 +285,7 @@ namespace HBP.Quest
             bool visible = false;
             float currentTime = 0;
 
-            if (displayed != null && displayed.Graphs.Length > 0 && scene != null && scene.IsGeneratorUpToDate)
+            if (displayed != null && displayed.Graphs.Length > 0 && scene != null && scene.HasProjectedActivity)
 
             {
                 var active = displayed.Graphs[displayed.ActiveGraph];

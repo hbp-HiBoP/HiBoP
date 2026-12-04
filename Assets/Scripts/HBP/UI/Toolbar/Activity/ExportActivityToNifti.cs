@@ -40,9 +40,9 @@ namespace HBP.UI.Toolbar
         /// </summary>
         public override void UpdateInteractable()
         {
-            bool isGeneratorUpToDate = SelectedScene.IsGeneratorUpToDate;
+            bool hasProjectedActivity = SelectedScene.HasProjectedActivity;
 
-            m_OpenWindowButton.interactable = isGeneratorUpToDate;
+            m_OpenWindowButton.interactable = hasProjectedActivity;
         }
 
         #endregion

@@ -55,6 +55,7 @@ namespace HBP.Data.Module3D
             get { return m_Mode; }
             set
             {
+                if (m_Mode == value) return;
                 m_Mode = value;
                 m_SelectedSiteSource = null;
                 m_SelectedSourceMarsAtlasLabel = -1;

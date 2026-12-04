@@ -227,9 +227,11 @@ Derive this classification from actual computation dependencies, not accidental
 toolbar grouping. A local rendering update is not necessarily a field recompute.
 
 Projection requested state, automatic policy, readiness/staleness and generation
-are separate. Manual invalidation marks stale and waits for a click; automatic
-mode schedules the newest accepted generation. Removing activity cancels it and
-clears derived presentation. Ready results recheck input and incarnation identity.
+are separate. In manual mode, a change to the active ROI or scientific mask keeps
+the previous field available until the next calculation. Replacing the mesh
+clears the displayed field on both peers. Automatic mode schedules a replacement
+when the inputs are ready. Removing activity also clears the request. Ready
+results recheck input and incarnation identity.
 
 Cancel from either peer cancels the coordinated generation. After the 500 ms
 disconnect grace, cancel online jobs and unlock offline use; do not automatically

@@ -152,6 +152,7 @@ namespace HBP.Core.Object3D
             get { return m_IsFiltered; }
             set
             {
+                if (m_IsFiltered == value) return;
                 m_IsFiltered = value;
                 NotifyStateChanged(SiteStateChangeKind.ScientificMask);
             }
@@ -167,6 +168,7 @@ namespace HBP.Core.Object3D
             get { return m_IsBlackListed; }
             set
             {
+                if (m_IsBlackListed == value) return;
                 m_IsBlackListed = value;
                 NotifyStateChanged(SiteStateChangeKind.ScientificMask);
             }

@@ -242,7 +242,7 @@ namespace HBP.Data.Module3D
             int[] triangles = Geometry.Triangles;
             float tolerance = Mathf.Clamp(tolerancePercent, 0f, 100f) / 100f;
             int revision = m_EditRevision;
-            ulong activityGeneration = m_Scene.ActivityInputGeneration;
+            int fieldVersion = m_Scene.ActivityFieldVersion;
             selection = ReadActivity;
             return true;
 
@@ -276,7 +276,7 @@ namespace HBP.Data.Module3D
                 }
             }
 
-            bool CanRead() => (isCurrent == null || isCurrent()) && CanPublish(reference, revision) && CanSelectActivity(column) && column.ActivityGenerator == activity && m_Scene.ActivityInputGeneration == activityGeneration;
+            bool CanRead() => (isCurrent == null || isCurrent()) && CanPublish(reference, revision) && CanSelectActivity(column) && column.ActivityGenerator == activity && m_Scene.ActivityFieldVersion == fieldVersion;
         }
 
         private bool CanPublish(Surface reference, int revision) => IsEnabled && revision == m_EditRevision && !m_Scene.IsClosing && !m_Scene.SceneInformation.GeometryNeedsUpdate && ReferenceEquals(reference, m_Scene.MeshManager.ReferenceSurface);
