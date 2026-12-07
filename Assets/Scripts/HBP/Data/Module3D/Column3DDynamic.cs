@@ -215,7 +215,7 @@ namespace HBP.Data.Module3D
                 }
 
                 if (!site.IsActive) site.IsActive = true;
-                site.GetComponent<MeshRenderer>().sharedMaterial = SharedMaterials.Site.GetSharedMaterial(site.State.IsHighlighted, appearance.Type, site.State.Color);
+                site.DisplayMaterial = SharedMaterials.Site.GetSharedMaterial(site.State.IsHighlighted, appearance.Type, site.State.Color);
                 site.transform.localScale = Vector3.one * appearance.Scale * gain;
             }
         }

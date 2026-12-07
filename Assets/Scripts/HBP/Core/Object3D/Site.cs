@@ -368,6 +368,31 @@ namespace HBP.Core.Object3D
     /// </summary>
     public class Site : MonoBehaviour, IConfigurable
     {
+        private MeshRenderer m_Renderer;
+        private Material m_DisplayMaterial;
+        private Material m_PresentationMaterial;
+        private MeshRenderer SiteRenderer => m_Renderer != null ? m_Renderer : m_Renderer = GetComponent<MeshRenderer>();
+
+        /// <summary>The scientifically assigned appearance, including when a presentation renders it in a batch.</summary>
+        public Material DisplayMaterial
+        {
+            get => m_PresentationMaterial != null ? m_DisplayMaterial : SiteRenderer.sharedMaterial;
+            set
+            {
+                if (m_PresentationMaterial != null) m_DisplayMaterial = value;
+                else SiteRenderer.sharedMaterial = value;
+            }
+        }
+
+        public void SetPresentationMaterial(Material material)
+        {
+            if (m_PresentationMaterial == material) return;
+            if (m_PresentationMaterial == null) m_DisplayMaterial = SiteRenderer.sharedMaterial;
+            m_PresentationMaterial = material;
+            SiteRenderer.sharedMaterial = material != null ? material : m_DisplayMaterial;
+            if (material == null) m_DisplayMaterial = null;
+        }
+
         #region Properties
 
         /// <summary>

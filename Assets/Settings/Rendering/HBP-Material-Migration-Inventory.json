@@ -1,5 +1,6 @@
 {
   "entries": [
+    { "material": "Assets/Resources/Shaders/QuestSiteFarInstanced.mat", "currentShader": "HBP/Quest/Site Far", "targetShader": "HBP/Quest/Site Far", "phase": 3 },
     { "material": "Assets/Prefabs/Quest/3D/Materials/LeftController.mat", "currentShader": "Universal Render Pipeline/Unlit", "targetShader": "Universal Render Pipeline/Unlit", "phase": 2 },
     { "material": "Assets/Prefabs/Quest/3D/Materials/RightController.mat", "currentShader": "Universal Render Pipeline/Unlit", "targetShader": "Universal Render Pipeline/Unlit", "phase": 2 },
     { "material": "Assets/Resources/Materials/Brain/Brain.mat", "currentShader": "HBP/Brain", "targetShader": "HBP/Brain", "phase": 2 },

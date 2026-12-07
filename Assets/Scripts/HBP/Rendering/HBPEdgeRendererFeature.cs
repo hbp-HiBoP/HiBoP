@@ -12,6 +12,7 @@ namespace HBP.Rendering
         public const int QuestTimelineRenderQueue = 3998;
         public const int QuestWindowRenderQueue = 3999;
         public const uint QuestEdgeRenderingLayerMask = 1u << 1; // Quest Edges in TagManager.asset.
+        public const uint QuestFarSiteRenderingLayerMask = 1u << 2;
         private static readonly HashSet<Renderer> VisibleQuestControllerHelp = new();
 
         internal static bool HasQuestControllerHelp => VisibleQuestControllerHelp.Count > 0;
