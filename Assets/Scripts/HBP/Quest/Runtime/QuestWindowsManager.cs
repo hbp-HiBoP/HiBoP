@@ -204,6 +204,7 @@ namespace HBP.Quest
             foreach (var window in windowOrder.ToArray())
                 if (window != null)
                 {
+                    if (window.IsManipulated) window.GetComponentInChildren<QuestToolbarHandle>()?.CancelDrag();
                     Recall(window);
                     window.RefreshPresentation();
                 }

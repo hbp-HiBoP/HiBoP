@@ -8,7 +8,6 @@ namespace HBP.Quest
     public sealed class QuestToolbar : MonoBehaviour
     {
         [SerializeField] private QuestWindowsManager windows;
-        [SerializeField] private QuestConnectionPanel connection;
         [SerializeField] private QuestCutsPanel cuts;
         [SerializeField] private QuestDisplaySettingsPanel displaySettings;
         [SerializeField] private QuestROIPanel rois;
@@ -17,7 +16,6 @@ namespace HBP.Quest
         [SerializeField] private Button roiButton;
         [SerializeField] private Button connectionButton, cutsButton, displayButton, siteButton, signalsButton;
         [SerializeField] private Button displaySettingsButton;
-        [SerializeField] private Text connectionStatus;
         private readonly List<(Button Button, string Key)> sceneButtons = new();
 
         private void Awake()
@@ -53,7 +51,6 @@ namespace HBP.Quest
 
         private void Update()
         {
-            if (connectionStatus != null && connection != null) connectionStatus.text = connection.Summary;
             foreach (var (button, key) in sceneButtons) button.interactable = windows.CanOpen(key);
         }
     }

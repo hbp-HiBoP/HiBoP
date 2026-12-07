@@ -342,6 +342,7 @@ namespace HBP.Tests.Quest
             {
                 var window = f.Window("Connection size", "Quest Connection Window");
                 f.Manager.RecenterOpen();
+                window.Open();
                 await UniTask.NextFrame();
                 await UniTask.NextFrame();
                 Canvas.ForceUpdateCanvases();

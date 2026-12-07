@@ -57,7 +57,8 @@ namespace HBP.Quest
 
         internal void RestoreState(QuestWindowLayoutStore.WindowState state, bool canOpen)
         {
-            SetLayoutPose(state.Pose);
+            // The toolbar's viewer-relative offset is temporary, including when reading older layouts.
+            if (!TryGetComponent<QuestToolbar>(out _)) SetLayoutPose(state.Pose);
             UserSize = state.Size;
             RestoreDimensions();
             if (state.ZoomPercent.HasValue) GetComponentInChildren<QuestWindowContentZoom>(true)?.RestoreZoomPercent(state.ZoomPercent.Value);

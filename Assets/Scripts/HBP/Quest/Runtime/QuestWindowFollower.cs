@@ -20,8 +20,20 @@ namespace HBP.Quest
         private bool railInitialized, movingCenter;
         private Vector3 railCenter;
         private Vector3? followPlacement;
-        private Vector3 FollowingPlacement => followPlacement ?? window.Placement;
+        internal Vector3 FollowingPlacement => followPlacement ?? window.Placement;
         private Quaternion railRotation = Quaternion.identity, headYaw = Quaternion.identity;
+
+        internal Ray ToRailRay(Ray ray)
+        {
+            Quaternion inverse = Quaternion.Inverse(railRotation);
+            return new Ray(inverse * (ray.origin - railCenter), inverse * ray.direction);
+        }
+
+        internal void SetRailPlacement(Vector3 placement)
+        {
+            followPlacement = placement;
+            ApplyRailPlacement();
+        }
 
         public void Configure(Transform target, QuestWindow owner)
         {
@@ -156,6 +168,11 @@ namespace HBP.Quest
                 }
             }
 
+            ApplyRailPlacement();
+        }
+
+        private void ApplyRailPlacement()
+        {
             Vector3 placement = railRotation * FollowingPlacement;
             transform.SetPositionAndRotation(railCenter + placement, RailFacing(placement));
         }
@@ -170,7 +187,7 @@ namespace HBP.Quest
         }
 
         // Face the filtered rail center, so pitch/roll and small head translations cannot wobble the panel.
-        private Quaternion RailFacing(Vector3 placement) => tiltTowardHead ? Quaternion.LookRotation(placement, Vector3.up) : HorizontalRotation(placement);
+        internal Quaternion RailFacing(Vector3 placement) => tiltTowardHead ? Quaternion.LookRotation(placement, Vector3.up) : HorizontalRotation(placement);
         private Quaternion Facing(Vector3 position) => horizontalOnly ? RailFacing(position - head.position) : Quaternion.LookRotation(position - head.position, Vector3.up);
     }
 }

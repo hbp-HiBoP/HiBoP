@@ -1415,11 +1415,6 @@ PrefabInstance:
       objectReference: {fileID: 3686515059433297984}
     - target: {fileID: 6559065298823869791, guid: 556925b40c68f4d46b1192199c5d35a3,
         type: 3}
-      propertyPath: connection
-      value: 
-      objectReference: {fileID: 5426489679580449341}
-    - target: {fileID: 6559065298823869791, guid: 556925b40c68f4d46b1192199c5d35a3,
-        type: 3}
       propertyPath: displaySettings
       value: 
       objectReference: {fileID: 8284902471322442728}

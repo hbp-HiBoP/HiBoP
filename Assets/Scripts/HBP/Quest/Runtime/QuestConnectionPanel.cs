@@ -315,7 +315,19 @@ namespace HBP.Quest
             return string.Join("\n", addresses);
         }
 
-        public string Summary => session == null ? "Connection unavailable" : session.ReceptionState != AnatomyReceptionState.Idle ? "Receiving..." : session.IsReady ? pairing?.IsConnected == true || session.IsSynchronizationConnected ? "Connected" : "Offline" : pairing?.IsPaired == true ? "Paired" : "Pairing";
+        private string PairedStatus()
+        {
+            if (pairing.IsPreparing) return "Setting up Desktop data";
+            return session.ReceptionState switch
+            {
+                AnatomyReceptionState.Connecting => "Connecting to Desktop",
+                AnatomyReceptionState.Receiving => "Receiving visualization",
+                AnatomyReceptionState.Preparing => "Preparing visualization",
+                _ when session.IsSynchronizationConnected || receivers.Count > 0 && pairing.IsConnected => "Connected to Desktop",
+                _ when receivers.Count == 0 => "Waiting for a Wi-Fi or USB network",
+                _ => "Waiting for Desktop"
+            };
+        }
 
         private void Update()
         {
@@ -331,7 +343,7 @@ namespace HBP.Quest
             if (pairing == null)
                 statusPanel.ShowUnavailable(status);
             else if (pairing.IsPaired)
-                statusPanel.ShowPaired(pairing.DesktopAddress, CanChangePairing && !confirmingAssociation);
+                statusPanel.ShowPaired(pairing.DesktopAddress, CanChangePairing && !confirmingAssociation, PairedStatus());
             else
             {
                 if (pairingInProgress)
@@ -341,7 +353,7 @@ namespace HBP.Quest
                         ShowPairingProgressAsync(pairing, lifetime.Token).Forget(Debug.LogException);
                 }
 
-                statusPanel.ShowPairing(state.Value, pairingAddresses);
+                statusPanel.ShowPairing(state.Value, pairingAddresses, receivers.Count > 0, requested);
             }
         }
 

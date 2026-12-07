@@ -74,7 +74,7 @@ namespace HBP.Tests.Quest
             Assert.That(prefab.GetComponentInChildren<QuestAnatomyDiagnostic>(true), Is.Null);
             var status = prefab.GetComponentInChildren<QuestStatusPanel>(true);
             var statusFields = new SerializedObject(status);
-            foreach (string name in new[] { "countdown", "lifetimeGauge", "timer", "newAssociation", "unpairedContent", "pairedContent", "pairedDesktop" })
+            foreach (string name in new[] { "countdown", "lifetimeGauge", "timer", "newAssociation", "unpairedContent", "pairedContent", "pairedDesktop", "connectionStatus" })
                 Assert.That(statusFields.FindProperty(name).objectReferenceValue, Is.Not.Null, name);
             var input = prefab.GetComponentInChildren<QuestPointerInput>(true);
             Assert.That(input, Is.Not.Null);
@@ -112,6 +112,7 @@ namespace HBP.Tests.Quest
         [Test]
         public void RequestedCodeOpensAndRecallsTheInitiallyClosedWindow()
         {
+            using var layout = new QuestWindowLayoutTestScope();
             var ui = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Quest/UI/Quest Connection Window.prefab"));
             var head = new GameObject("Code request head");
             try
@@ -120,7 +121,10 @@ namespace HBP.Tests.Quest
                 Assert.That(window.IsOpen, Is.False);
                 head.transform.position = new Vector3(10, 2, 20);
                 head.transform.rotation = Quaternion.Euler(0, 90, 0);
-                ui.GetComponent<QuestWindowFollower>().Configure(head.transform, window);
+                var manager = head.AddComponent<QuestWindowsManager>();
+                QuestWindowInteractionTests.Set(manager, "head", head.transform);
+                manager.Register(window);
+                manager.RecenterOpen();
                 ui.GetComponent<QuestStatusPanel>().ShowRequestedCode();
                 Assert.That(window.IsOpen, Is.True);
                 Assert.That(ui.GetComponent<Canvas>().enabled, Is.True);
@@ -143,6 +147,7 @@ namespace HBP.Tests.Quest
             {
                 var card = ui.GetComponent<QuestStatusPanel>();
                 var fields = new SerializedObject(card);
+                var status = (Text)fields.FindProperty("connectionStatus").objectReferenceValue;
                 var countdown = (Text)fields.FindProperty("countdown").objectReferenceValue;
                 var gauge = (Image)fields.FindProperty("lifetimeGauge").objectReferenceValue;
                 var address = (Text)fields.FindProperty("address").objectReferenceValue;
@@ -156,14 +161,21 @@ namespace HBP.Tests.Quest
                 Assert.That(gauge.fillAmount, Is.EqualTo(0.3f).Within(0.001));
                 Assert.That(replace.gameObject.activeSelf, Is.False);
                 card.ShowPairing(new PairingStatus("123456", TimeSpan.FromSeconds(90), 4, PairingPhase.Authenticating), "");
+                Assert.That(status.text, Is.EqualTo("Verifying pairing code"));
                 Assert.That(replace.gameObject.activeSelf, Is.False);
                 card.ShowPairing(new PairingStatus("123456", TimeSpan.Zero, 0, PairingPhase.AttemptsExhausted), "");
                 Assert.That(replace.gameObject.activeSelf, Is.False);
                 card.ShowPairing(new PairingStatus("123456", TimeSpan.FromSeconds(90), 4, PairingPhase.Available), "192.168.1.18");
                 Assert.That(address.gameObject.activeSelf, Is.True);
                 Assert.That(address.text, Is.EqualTo("192.168.1.18"));
+                Assert.That(status.text, Is.EqualTo("Waiting for Desktop"));
+                card.ShowPairing(new PairingStatus("123456", TimeSpan.FromSeconds(90), 4, PairingPhase.Available), "192.168.1.18", true, true);
+                Assert.That(status.text, Is.EqualTo("Enter this code on Desktop"));
+                card.ShowPairing(new PairingStatus("123456", TimeSpan.FromSeconds(90), 4, PairingPhase.Available), "", false);
+                Assert.That(status.text, Is.EqualTo("Waiting for a Wi-Fi or USB network"));
                 Assert.That(replace.gameObject.activeSelf, Is.False);
                 card.ShowUnavailable("Unavailable");
+                Assert.That(status.text, Is.EqualTo("Unavailable"));
                 Assert.That(replace.gameObject.activeSelf, Is.False);
                 card.ShowPaired("192.168.1.2", true);
                 Assert.That(replace.gameObject.activeSelf, Is.True);

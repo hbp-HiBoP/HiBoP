@@ -12,6 +12,7 @@ namespace HBP.Quest
     {
         public Ray Ray;
         public bool Cancelled;
+        public float? DragFeedbackDistance { get; internal set; }
 
         public QuestPointerEventData(EventSystem system) : base(system)
         {
@@ -240,6 +241,7 @@ namespace HBP.Quest
             hand.ControllerHelpNearTarget = false;
             var data = hand.Data;
             bool valid = hand.Valid;
+            data.DragFeedbackDistance = null;
             bool pressed = hand.Primary.IsPressed();
             bool secondaryPressed = hand.Secondary.IsPressed();
             if (triangles != null)
@@ -434,7 +436,8 @@ namespace HBP.Quest
             // Direct grabbing needs no ray; an existing UI capture keeps its feedback until release.
             bool useful = secondaryFeedback.HasValue || hand.Capture.Owner == QuestInteractionOwner.UI || (hand.Capture.Owner is not (QuestInteractionOwner.Cut or QuestInteractionOwner.ROI or QuestInteractionOwner.Triangle) && !near && (distantFeedback || (hand.Capture.Owner == QuestInteractionOwner.None && actionable && uiFirst)));
             Vector3 end = data.pointerCurrentRaycast.isValid ? data.pointerCurrentRaycast.worldPosition : data.Ray.GetPoint(policy.RayDistance);
-            if (secondaryFeedback is float depth) end = data.Ray.GetPoint(depth);
+            if (data.DragFeedbackDistance is float dragDepth) end = data.Ray.GetPoint(dragDepth);
+            else if (secondaryFeedback is float depth) end = data.Ray.GetPoint(depth);
             else if (distantFeedback) end = data.Ray.GetPoint(hand.Capture.Owner == QuestInteractionOwner.Anatomy ? hand.GrabDistance : distantDistance);
             Feedback(line, reticle, useful, data.Ray.origin, end, distantFeedback && !secondaryFeedback.HasValue);
             if (!loadingOverlay && hand.Capture.Owner == QuestInteractionOwner.None && oldOwner == QuestInteractionOwner.None)

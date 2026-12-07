@@ -63,6 +63,11 @@ window's sorting order and clear the full upper edge of the curved bar.
 `QuestToolbarArcLayout` sizes and places active direct button children on the
 curved toolbar in the editor and at runtime, including unit local scales. Add
 buttons under its Background; a flat layout group would conflict with the arc.
+The toolbar handle uses the index trigger on a fixed 0.85 m horizontal rail,
+with ±50° of lateral travel and ±0.50 m of vertical travel from its default height.
+The offset lasts for the session; holding X restores the default toolbar position.
+The pairing window owns the Desktop connection status, including setup,
+transfer, and waiting for a network or Desktop.
 
 Quest `Display Settings` controls the selected visualization through the shared
 scene APIs. Its stacked sections are Scene (including colormap), Activity, Site
