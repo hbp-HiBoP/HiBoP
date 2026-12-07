@@ -183,10 +183,11 @@ namespace HBP.Tests.Quest
                 QuestWindowInteractionTests.Set(presentation, "manipulator", manipulator);
                 var scene = QuestSceneTestBinding.VisibleScene(content);
                 var columns = QuestSceneTestBinding.Attach(view, scene);
+                QuestWindowInteractionTests.Set(scene, "m_TriangleEraser", scene.gameObject.AddComponent<TriangleEraser>());
                 QuestSceneTestBinding.Column(presentation, scene, column);
                 columns.Add(presentation);
                 var window = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Quest/UI/Quest Window.prefab"), root.transform);
-                window.transform.SetPositionAndRotation(Vector3.forward * 1.15f, Quaternion.identity);
+                window.transform.SetPositionAndRotation(Vector3.right * 2 + Vector3.forward * 1.15f, Quaternion.identity);
                 window.GetComponent<Canvas>().worldCamera = camera;
                 var button = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Quest/UI/Quest Button.prefab"), window.transform).GetComponent<Button>();
                 ((RectTransform)button.transform).anchoredPosition = Vector2.zero;
@@ -240,7 +241,7 @@ namespace HBP.Tests.Quest
                 var aimPositionAction = (InputAction)sampledHand.GetType().GetField("Position").GetValue(sampledHand);
                 var aimRotationAction = (InputAction)sampledHand.GetType().GetField("Rotation").GetValue(sampledHand);
                 Assert.That(sampledData.Ray.origin, Is.EqualTo(new Vector3(-.04f, 0, .2f)), $"Aim controls must drive the production ray: position={aimPositionAction.activeControl}, rotation={aimRotationAction.activeControl}, value={aimPositionAction.ReadValue<Vector3>()}.");
-                Assert.That(line.enabled, Is.False, "Nearby anatomy has priority over distant UI.");
+                Assert.That(line.enabled, Is.False, "Nearby anatomy can be grabbed directly when aiming away from windows.");
                 Assert.That(manipulator.CanGrab(left.transform.position), Is.False, "Grip is outside, but the actual aim point contacts the exact brain bounds.");
                 Assert.That(marker.activeSelf, Is.False, "Nearby brains must not show blue spheres.");
                 Press(leftDevice, true);
@@ -275,10 +276,10 @@ namespace HBP.Tests.Quest
                 Press(leftDevice, false);
                 Press(rightDevice, false);
                 Tick();
-                policy.PreferNearbyAnatomy = false;
+                window.transform.position = Vector3.forward * 1.15f;
                 Tick();
-                Assert.That(line.enabled, Is.False, "Direct grab availability hides the ray even when UI has trigger priority.");
-                Assert.That(marker.activeSelf, Is.False);
+                Assert.That(line.enabled, Is.True, "A window reached through the brain bounds shows its ray before pressing.");
+                Assert.That(marker.activeSelf, Is.True);
                 Press(leftDevice, true);
                 Tick();
                 Assert.That(pointer.AllowsAnatomy(true), Is.False);
@@ -337,7 +338,38 @@ namespace HBP.Tests.Quest
                 column.BrainCutMeshes.Add(cut);
                 Tick();
                 Assert.That(marker.transform.position.z, Is.EqualTo(.92f).Within(.001), "The nearer visible cut face supplies the impact.");
+                // Aim from inside the original bounds, in the space removed from the raycast mesh.
+                policy.PreferNearbyAnatomy = true;
+                var insideCut = new Vector3(.04f, 0, .97f);
+                Track(leftDevice, insideCut);
+                window.transform.position = new Vector3(insideCut.x, 0, 1.15f);
+                cut.transform.localPosition = new Vector3(20, 0, 40);
+                var brainRenderer = brain.AddComponent<MeshRenderer>();
+                brainRenderer.forceRenderingOff = true;
+                Tick();
+                Assert.That(manipulator.CanGrab(insideCut), Is.True);
+                Assert.That(sampledData.pointerEnter, Is.Null, "The visible cut face occludes the window.");
+                Press(leftDevice, true);
+                Tick();
+                Assert.That(pointer.TryGetAnatomyPose(true, manipulator, out _, out bool cutDistant), Is.True);
+                Assert.That(cutDistant, Is.False, "A nearby cut face starts a direct grab.");
                 cut.GetComponent<Renderer>().forceRenderingOff = true;
+                Tick();
+                Assert.That(manipulator.IsGrabbed, Is.True, "Opening the ray path during a grab must preserve capture.");
+                Press(leftDevice, false);
+                Tick();
+                Tick();
+                Assert.That(sampledData.pointerEnter.GetComponentInParent<Button>(), Is.SameAs(button));
+                Assert.That(marker.transform.position.z, Is.EqualTo(1.15f).Within(.005));
+                Press(leftDevice, true);
+                Tick();
+                Assert.That(manipulator.IsGrabbed, Is.False);
+                Press(leftDevice, false);
+                Tick();
+                Assert.That(clicks, Is.EqualTo(2), "The same ray now clicks the window through the opening.");
+                brainRenderer.forceRenderingOff = false;
+                Track(leftDevice, Vector3.zero);
+                window.transform.position = Vector3.forward * 1.15f;
                 Tick();
                 Assert.That(marker.transform.position.z, Is.EqualTo(.95f).Within(.001), "Hidden cut faces cannot intercept the ray.");
                 Press(leftDevice, true);
@@ -378,7 +410,7 @@ namespace HBP.Tests.Quest
                 Assert.That(brain.transform.localPosition, Is.EqualTo(Vector3.zero));
                 Assert.That(marker.activeSelf, Is.True, "During distant grabbing, the marker follows the captured ray endpoint.");
                 Assert.That(marker.transform.position, Is.EqualTo(line.GetPosition(1)));
-                Assert.That(clicks, Is.EqualTo(1));
+                Assert.That(clicks, Is.EqualTo(2));
                 InputSystem.QueueDeltaStateEvent(leftDevice.isTracked, 0f);
                 Tick();
                 Assert.That(manipulator.IsGrabbed, Is.False);
@@ -446,7 +478,7 @@ namespace HBP.Tests.Quest
                 Press(leftDevice, false);
                 Tick();
                 Assert.That(cancellations, Is.EqualTo(1), "Visual loading priority must also determine the actual trigger target.");
-                Assert.That(clicks, Is.EqualTo(1), "The window underneath must not receive the cancel click.");
+                Assert.That(clicks, Is.EqualTo(2), "The window underneath must not receive the cancel click.");
 
                 presenter.Close();
                 await UniTask.NextFrame(); // Remove the closed loading canvas before sampling passive input.
@@ -460,8 +492,7 @@ namespace HBP.Tests.Quest
                 policy.EnableDistantAnatomy = false;
                 string marsFolder = Path.Combine(Application.dataPath, "Data", "Atlases", "MarsAtlas");
                 using var testAtlas = new HBP.Core.DLL.MarsAtlas();
-                Assert.That(testAtlas.Load(Path.Combine(marsFolder, "mars_atlas_index.csv"),
-                    Path.Combine(marsFolder, "brodmann_areas.txt"), Path.Combine(marsFolder, "colin27_MNI_MarsAtlas.nii")), Is.True);
+                Assert.That(testAtlas.Load(Path.Combine(marsFolder, "mars_atlas_index.csv"), Path.Combine(marsFolder, "brodmann_areas.txt"), Path.Combine(marsFolder, "colin27_MNI_MarsAtlas.nii")), Is.True);
                 var previousAtlas = Object3DManager.MarsAtlas;
                 Mesh otherMesh = null;
                 try
@@ -472,7 +503,6 @@ namespace HBP.Tests.Quest
                     var atlasIndices = new[] { testLabel, testLabel, testLabel };
                     var atlas = BindAtlasFixture(scene, brain, atlasIndices);
 
-                    var brainRenderer = brain.AddComponent<MeshRenderer>();
                     var vertices = new[] { atlasPoint + new Vector3(-20, -20, 0), atlasPoint + new Vector3(0, 20, 0), atlasPoint + new Vector3(20, -20, 0) };
                     rayMesh.Clear();
                     rayMesh.vertices = vertices;
@@ -495,8 +525,7 @@ namespace HBP.Tests.Quest
                     Track(leftDevice, aim);
                     Track(rightDevice, aim);
                     Tick();
-                    Assert.That(tooltip.activeSelf, Is.True,
-                        $"Atlas eligible={atlas.CanHover}, geometry current={scene.IsBrainRaycastGeometryCurrent}, loading visible={HBP.UI.Tools.LoadingManager.IsPresenting}, modal={QuestDialogBox.Current != null}, left tracked={left.IsTracked}, right tracked={right.IsTracked}.");
+                    Assert.That(tooltip.activeSelf, Is.True, $"Atlas eligible={atlas.CanHover}, geometry current={scene.IsBrainRaycastGeometryCurrent}, loading visible={HBP.UI.Tools.LoadingManager.IsPresenting}, modal={QuestDialogBox.Current != null}, left tracked={left.IsTracked}, right tracked={right.IsTracked}.");
                     Assert.That(tooltipText.supportRichText, Is.True);
                     Assert.That(tooltipText.fontStyle, Is.EqualTo(FontStyle.Normal));
                     Assert.That(tooltipText.text.Split('\n'), Is.EqualTo(new[]
@@ -540,6 +569,7 @@ namespace HBP.Tests.Quest
                     Assert.That(tooltip.activeSelf, Is.True);
 
                     var otherScene = QuestSceneTestBinding.VisibleScene(content);
+                    QuestWindowInteractionTests.Set(otherScene, "m_TriangleEraser", otherScene.gameObject.AddComponent<TriangleEraser>());
                     var otherColumns = QuestSceneTestBinding.Attach(view, otherScene);
                     var otherWrapper = new GameObject("Second atlas column");
                     otherWrapper.transform.SetParent(root.transform, false);

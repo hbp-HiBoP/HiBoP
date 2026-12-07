@@ -134,14 +134,14 @@ namespace HBP.Quest
         public bool CanGrab(Vector3 position) => SharedMesh != null && IsNear(position);
         public Vector3 GrabCenter => column.BrainMesh.transform.TransformPoint(SharedMesh.bounds.center);
 
-        public bool Raycast(Ray ray, float maximumDistance, out float distance)
+        public bool Raycast(Ray ray, float maximumDistance, out float distance, bool surfaceHidden = false)
         {
             distance = maximumDistance;
-            if (column == null || column.BrainMesh == null || !column.BrainMesh.activeInHierarchy) return false;
+            if (column == null || column.BrainMesh == null) return false;
             var renderer = column.BrainMesh.GetComponent<Renderer>();
-            if (renderer != null && (!renderer.enabled || renderer.forceRenderingOff)) return false;
-
-            bool found = scene != null && scene.TriangleEraser.MeshHasInvisibleTriangles ? scene.TryRaycastCompleteBrain(column, ray, ref distance, out _) : TryRaycast(rayTarget, ray, ref distance);
+            bool found = false;
+            if (!surfaceHidden && column.BrainMesh.activeInHierarchy && (renderer == null || renderer.enabled && !renderer.forceRenderingOff))
+                found = scene != null && scene.TriangleEraser.MeshHasInvisibleTriangles ? scene.TryRaycastCompleteBrain(column, ray, ref distance, out _) : TryRaycast(rayTarget, ray, ref distance);
             foreach (var cut in column.BrainCutMeshes)
             {
                 if (!cut.activeInHierarchy || !cut.TryGetComponent<Renderer>(out var cutRenderer) || !cutRenderer.enabled || cutRenderer.forceRenderingOff) continue;

@@ -126,6 +126,11 @@ enabled. A ray capture keeps its initial depth and target until release,
 like distant anatomy. For changes to business state, consult
 [Runtime and state](runtime-and-state.md).
 
+When aiming at a window from inside a brain's original mesh bounds, the primary
+trigger and hover use the depth of the remaining brain surface and visible cut
+faces. An opening exposes the window behind it. Away from UI, the bounds still
+allow a direct grab after a large cut. A grab keeps its target until release.
+
 Quest ROI editing follows the Cuts window lifecycle. Its managed `ROI` window
 shows the active ROI's spheres in each presented column; closing hides these
 local aids while retaining the scientific ROI selection and masks. Its
