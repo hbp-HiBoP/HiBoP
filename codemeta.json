@@ -28,14 +28,14 @@
   "license": [
     "https://spdx.org/licenses/BSD-3-Clause"
   ],
-  "version": "6.3.0",
-  "dateModified": "2026-11-26",
+  "version": "6.3.1",
+  "dateModified": "2026-12-08",
   "codeRepository": "https://github.com/hbp-HiBoP/HiBoP",
-  "downloadUrl": "https://github.com/hbp-HiBoP/HiBoP/releases/tag/6.3.0",
+  "downloadUrl": "https://github.com/hbp-HiBoP/HiBoP/releases/tag/6.3.1",
   "relatedLink": [
     "https://github.com/hbp-HiBoP/HiBoP/blob/master/Docs/LaTeX/HiBoP_user_manual.pdf"
   ],
-  "releaseNotes": "- Reworked triangle erasing on Desktop and added it to Meta Quest, with selection previews, brush controls, and undo.\n- Added contextual controller help on Quest and refreshed toolbar icons on both platforms.\n- Improved Desktop–Quest scene transfers and fixed timeline jumps during fast scrubbing.\n- Reduced atlas memory use, improved hover responsiveness, and fixed atlas loading and synchronization on Quest.\n- Fixed Quest numeric keypads and group filters that reference patients outside the current project. Database updates now report inaccessible folders and continue scanning accessible ones.",
+  "releaseNotes": "- Improved Quest rendering performance in scenes with many recording sites.\n- Reduced Quest memory use for multi-patient iEEG scenes and optimized trial matrix transfers from Desktop.\n- Added a movable Quest toolbar and fixed interactions with windows visible through cuts in the brain surface.\n- Added an option to hide erased triangles on Desktop and Quest and fixed how triangle selections expand across erased faces.\n- Automatic cuts now follow the selected site with three editable anatomical planes. Manual adjustments persist when switching columns.\n- Activity projections remain visible and the timeline stays usable after ROI or site mask changes, until the next calculation.\n- Desktop and Quest now check for matching HiBoP versions before pairing or reconnecting.",
   "referencePublication": "https://doi.org/10.1016/j.jneumeth.2024.110179",
   "programmingLanguage": [
     "C#",
