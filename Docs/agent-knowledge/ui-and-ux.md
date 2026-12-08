@@ -63,6 +63,11 @@ window's sorting order and clear the full upper edge of the curved bar.
 `QuestToolbarArcLayout` sizes and places active direct button children on the
 curved toolbar in the editor and at runtime, including unit local scales. Add
 buttons under its Background; a flat layout group would conflict with the arc.
+The toolbar handle uses the index trigger on a fixed 0.85 m horizontal rail,
+with ±50° of lateral travel and ±0.50 m of vertical travel from its default height.
+The offset lasts for the session; holding X restores the default toolbar position.
+The pairing window owns the Desktop connection status, including setup,
+transfer, and waiting for a network or Desktop.
 
 Quest `Display Settings` controls the selected visualization through the shared
 scene APIs. Its stacked sections are Scene (including colormap), Activity, Site
@@ -126,6 +131,11 @@ enabled. A ray capture keeps its initial depth and target until release,
 like distant anatomy. For changes to business state, consult
 [Runtime and state](runtime-and-state.md).
 
+When aiming at a window from inside a brain's original mesh bounds, the primary
+trigger and hover use the depth of the remaining brain surface and visible cut
+faces. An opening exposes the window behind it. Away from UI, the bounds still
+allow a direct grab after a large cut. A grab keeps its target until release.
+
 Quest ROI editing follows the Cuts window lifecycle. Its managed `ROI` window
 shows the active ROI's spheres in each presented column; closing hides these
 local aids while retaining the scientific ROI selection and masks. Its
@@ -164,15 +174,19 @@ opened. Closing it hides the preview and keeps the selection for that scene.
 Atlas region controls open beside the main window and preserve the scene's
 checked regions when the side panel closes. A fresh side grip in Triangle, Angle or Activity owns the contact
 marker until release. Existing captures finish normally, and Atlas uses the
-window's region list. Contact uses a 3 mm sphere in tracking space against the
-complete displayed surface, including the erased-face overlay and cut
-boundaries. The first contact locks the column. A Triangle sweep is one local
-undo step. Angle and Activity take one seed per grip. Only applied visibility
-changes enter scene synchronization.
+window's region list. Contact uses a 3 mm sphere in tracking space and respects
+cut boundaries. On Desktop and Quest, Hide Erased Faces excludes erased faces
+from targeting and selection while enabled. A previous selection of erased
+faces is suspended while hidden. The first eligible contact locks the column.
+A Triangle sweep is one local undo step. Angle and Activity take one seed per
+grip. Only applied visibility changes enter scene synchronization.
 
 Each visualization has one selected recording contact, independent of column
 focus. Per-column site objects mirror the selection and obey their own visibility
-and scientific masks. Automatic cuts follow the contact's scientific position.
+and scientific masks. With automatic cuts enabled, selecting a different contact
+replaces the current cuts with three anatomical planes through that contact.
+Cut controls and spatial guides remain available. Edits survive column focus
+changes, reselecting the same contact and clearing the selection.
 Trial matrices resolve recorded trials by patient, channel, dataset and bloc.
 Keep the presentation and trial selection when only column focus changes.
 Missing trials produce empty cells, including for anatomically selectable contacts.

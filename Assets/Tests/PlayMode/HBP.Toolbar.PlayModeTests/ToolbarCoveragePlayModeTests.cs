@@ -897,6 +897,7 @@ namespace HBP.Tests.PlayMode.Toolbar
                 SetPrivateField(tool, "m_TimelinePrefab", timelinePrefab);
             });
             timelineSlider.Initialize();
+            harness.Scene.InvalidateActivityField(clearRenderedActivity: false);
             timelineSlider.UpdateInteractable();
             timelineSlider.UpdateStatus();
 

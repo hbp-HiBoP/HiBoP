@@ -323,13 +323,13 @@ namespace HBP.Data.Module3D
         /// <param name="idColumn">ID of the column</param>
         /// <param name="baseColumn">Data of the column</param>
         /// <param name="implantation">Selected implantation</param>
-        /// <param name="sceneSitePatientParent">List of the patient parent of the sites as instantiated in the scene</param>
-        public virtual void Initialize(int idColumn, Core.Data.Column baseColumn, Core.Object3D.Implantation3D implantation, List<GameObject> sceneSitePatientParent)
+        /// <param name="displayedObjects">Prepared site layout and prefab for this scene</param>
+        public virtual void Initialize(int idColumn, Core.Data.Column baseColumn, Core.Object3D.Implantation3D implantation, DisplayedObjects displayedObjects)
         {
             Layer ??= LayerMask.LayerToName(gameObject.layer);
             ColumnData = baseColumn;
             CutTextures.Column = this;
-            UpdateSites(implantation, sceneSitePatientParent);
+            UpdateSites(implantation, displayedObjects);
 
             SurfaceGenerator = new Core.DLL.SurfaceGenerator();
         }
@@ -338,8 +338,8 @@ namespace HBP.Data.Module3D
         /// Update the sites of this column (when changing the implantation of the scene)
         /// </summary>
         /// <param name="implantation">Selected implantation</param>
-        /// <param name="sceneSitePatientParent">List of the patient parent of the sites as instantiated in the scene</param>
-        public virtual void UpdateSites(Core.Object3D.Implantation3D implantation, List<GameObject> sceneSitePatientParent)
+        /// <param name="displayedObjects">Prepared site layout and prefab for this scene</param>
+        public virtual void UpdateSites(Core.Object3D.Implantation3D implantation, DisplayedObjects displayedObjects)
         {
             UnobserveSites();
             var previousSites = RawElectrodes;
@@ -354,53 +354,25 @@ namespace HBP.Data.Module3D
 
             if (implantation == null) return;
 
-            Sites = new List<Core.Object3D.Site>(implantation.SiteInfos.Count);
-            for (int i = 0; i < sceneSitePatientParent.Count; ++i)
+            Sites = displayedObjects.InstantiateColumnSites(m_SitesMeshesParent, LayerMask.NameToLayer(Layer), implantation.SiteInfos.Count);
+            foreach (var site in Sites)
             {
-                Transform sceneSitePatient = sceneSitePatientParent[i].transform;
-                Transform sitePatient = Instantiate(sceneSitePatient, m_SitesMeshesParent);
-                sitePatient.transform.localPosition = Vector3.zero;
-                sitePatient.name = sceneSitePatient.name;
-                for (int j = 0; j < sceneSitePatient.childCount; ++j)
-                {
-                    Transform sceneSiteElectrode = sceneSitePatient.GetChild(j);
-                    Transform siteElectrode = sitePatient.GetChild(j);
-                    for (int k = 0; k < sceneSiteElectrode.childCount; ++k)
-                    {
-                        GameObject sceneSiteGameObject = sceneSiteElectrode.GetChild(k).gameObject;
-                        GameObject siteGameObject = siteElectrode.GetChild(k).gameObject;
-                        siteGameObject.layer = LayerMask.NameToLayer(Layer);
-                        Core.Object3D.Site site = siteGameObject.GetComponent<Core.Object3D.Site>();
-                        Core.Object3D.Site baseSite = sceneSiteGameObject.GetComponent<Core.Object3D.Site>();
-                        site.Information = baseSite.Information;
-                        // State
-                        if (!SiteStateBySiteID.TryGetValue(baseSite.Information.FullID, out Core.Object3D.SiteState siteState))
-                        {
-                            siteState = new Core.Object3D.SiteState();
-                            siteState.ApplyState(baseSite.State);
-                            SiteStateBySiteID.Add(baseSite.Information.FullID, siteState);
-                        }
+                string id = site.Information.FullID;
+                if (SiteStateBySiteID.TryGetValue(id, out var previousState))
+                    site.State = previousState;
+                else
+                    SiteStateBySiteID.Add(id, site.State);
 
-                        site.State = siteState;
-                        UnityAction changed = () => OnChangeSiteState.Invoke(site);
-                        site.State.OnChangeState.AddListener(changed);
-                        m_SiteStateListeners.Add((site.State, changed));
-                        // Configuration
-                        if (ColumnData.BaseConfiguration.ConfigurationBySite.TryGetValue(site.Information.FullID, out Core.Data.SiteConfiguration siteConfiguration))
-                        {
-                            site.Configuration = siteConfiguration;
-                        }
-                        else
-                        {
-                            ColumnData.BaseConfiguration.ConfigurationBySite.Add(site.Information.FullID, site.Configuration);
-                        }
+                UnityAction changed = () => OnChangeSiteState.Invoke(site);
+                site.State.OnChangeState.AddListener(changed);
+                m_SiteStateListeners.Add((site.State, changed));
+                if (ColumnData.BaseConfiguration.ConfigurationBySite.TryGetValue(id, out var configuration))
+                    site.Configuration = configuration;
+                else
+                    ColumnData.BaseConfiguration.ConfigurationBySite.Add(id, site.Configuration);
 
-                        site.IsActive = true;
-                        site.OnSelectionRequested.AddListener(() => RequestSiteSelection?.Invoke(site));
-                        site.OnChangeConfiguration.AddListener(() => { Module3DMain.OnRequestUpdateInToolbar.Invoke(); });
-                        Sites.Add(site);
-                    }
-                }
+                site.OnSelectionRequested.AddListener(() => RequestSiteSelection?.Invoke(site));
+                site.OnChangeConfiguration.AddListener(() => Module3DMain.OnRequestUpdateInToolbar.Invoke());
             }
         }
 
@@ -501,7 +473,7 @@ namespace HBP.Data.Module3D
                 }
 
                 if (!activity) site.IsActive = true;
-                site.GetComponent<MeshRenderer>().sharedMaterial = SharedMaterials.Site.GetSharedMaterial(site.State.IsHighlighted, siteType, site.State.Color);
+                site.DisplayMaterial = SharedMaterials.Site.GetSharedMaterial(site.State.IsHighlighted, siteType, site.State.Color);
                 site.transform.localScale *= gain;
             }
         }

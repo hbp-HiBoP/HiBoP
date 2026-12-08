@@ -52,10 +52,10 @@ namespace HBP.Data.Module3D
 
         #region Public Methods
 
-        public override void Initialize(int idColumn, Core.Data.Column baseColumn, Core.Object3D.Implantation3D implantation, List<GameObject> sceneSitePatientParent)
+        public override void Initialize(int idColumn, Core.Data.Column baseColumn, Core.Object3D.Implantation3D implantation, DisplayedObjects displayedObjects)
         {
             ActivityGenerator = new Core.DLL.DensityGenerator();
-            base.Initialize(idColumn, baseColumn, implantation, sceneSitePatientParent);
+            base.Initialize(idColumn, baseColumn, implantation, displayedObjects);
         }
 
         public override void LoadConfiguration(bool firstCall = true)
@@ -66,12 +66,12 @@ namespace HBP.Data.Module3D
             base.LoadConfiguration(false);
         }
 
-        public override void UpdateSites(Core.Object3D.Implantation3D implantation, List<GameObject> sceneSitePatientParent)
+        public override void UpdateSites(Core.Object3D.Implantation3D implantation, DisplayedObjects displayedObjects)
         {
             DensityHistogramBins = null;
             AnatomyParameters.PublishProjectionMaximum(null);
             AnatomyParameters.PublishReference(0f);
-            base.UpdateSites(implantation, sceneSitePatientParent);
+            base.UpdateSites(implantation, displayedObjects);
         }
 
         public override void CaptureConfiguration(Core.Data.Column target)

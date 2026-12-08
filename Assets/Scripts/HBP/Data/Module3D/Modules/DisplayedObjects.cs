@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
@@ -40,7 +40,9 @@ namespace HBP.Data.Module3D
         /// <summary>
         /// List of every patient parents for the sites
         /// </summary>
-        public List<GameObject> SitesPatientParent { get; private set; }
+        private readonly List<Transform> m_PatientParents = new();
+
+        private readonly Dictionary<Transform, List<Core.Object3D.SiteInformation>> m_ElectrodeSites = new();
 
         /// <summary>
         /// Mesh of the brain surface
@@ -160,11 +162,12 @@ namespace HBP.Data.Module3D
                 Destroy(sitePatient.gameObject);
             }
 
-            SitesPatientParent = new List<GameObject>();
+            m_PatientParents.Clear();
+            m_ElectrodeSites.Clear();
 
             if (implantation == null)
             {
-                foreach (Column3D column in m_Scene.Columns) column.UpdateSites(null, SitesPatientParent);
+                foreach (Column3D column in m_Scene.Columns) column.UpdateSites(null, this);
                 return;
             }
 
@@ -174,7 +177,7 @@ namespace HBP.Data.Module3D
                 GameObject sitePatient = new(patient.ID);
                 sitePatient.transform.SetParent(m_SitesMeshesParent);
                 sitePatient.transform.localPosition = Vector3.zero;
-                SitesPatientParent.Add(sitePatient);
+                m_PatientParents.Add(sitePatient.transform);
                 var siteInfos = implantation.GetSitesOfPatient(patient);
                 // Instantiate electrodes containers
                 Dictionary<string, Transform> electrodeTransforms = new();
@@ -185,42 +188,57 @@ namespace HBP.Data.Module3D
                     electrodeGameObject.transform.SetParent(sitePatient.transform);
                     electrodeGameObject.transform.localPosition = Vector3.zero;
                     electrodeTransforms.Add(electrode, electrodeGameObject.transform);
+                    m_ElectrodeSites.Add(electrodeGameObject.transform, new());
                 }
 
                 // Instantiate sites
                 foreach (var siteInfo in implantation.GetSitesOfPatient(patient))
                 {
-                    GameObject siteGameObject = Instantiate(m_SitePrefab, electrodeTransforms[siteInfo.Electrode]);
-                    siteGameObject.name = siteInfo.Name;
-
-                    siteGameObject.transform.localPosition = siteInfo.UnityPosition;
-                    siteGameObject.GetComponent<MeshFilter>().sharedMesh = Core.Object3D.SharedMeshes.Site;
-
-                    siteGameObject.SetActive(true);
-                    siteGameObject.layer = LayerMask.NameToLayer("Inactive");
-
-                    Core.Object3D.Site site = siteGameObject.GetComponent<Core.Object3D.Site>();
-                    site.Information.Patient = patient;
-                    site.Information.Name = siteInfo.Name;
-                    site.Information.Index = siteIndex++;
-                    site.Information.SiteData = siteInfo.SiteData;
-                    site.Information.DefaultPosition = siteInfo.UnityPosition;
-                    site.State.IsBlackListed = false;
-                    site.State.IsHighlighted = false;
-                    site.State.IsOutOfROI = true;
-                    site.State.IsMasked = false;
-                    site.State.Color = Core.Object3D.SiteState.DefaultColor;
-                    site.IsActive = true;
+                    m_ElectrodeSites[electrodeTransforms[siteInfo.Electrode]].Add(new Core.Object3D.SiteInformation
+                    {
+                        Patient = patient, Name = siteInfo.Name, Index = siteIndex++,
+                        SiteData = siteInfo.SiteData, DefaultPosition = siteInfo.UnityPosition
+                    });
                 }
             }
 
             foreach (Column3D column in m_Scene.Columns)
             {
-                column.UpdateSites(implantation, SitesPatientParent);
+                column.UpdateSites(implantation, this);
             }
 
             m_Scene.ROIManager.UpdateROIMasks();
             m_Scene.RestoreSitePlacement(m_Scene.SitePlacement);
+        }
+
+        internal List<Core.Object3D.Site> InstantiateColumnSites(Transform parent, int layer, int count)
+        {
+            var sites = new List<Core.Object3D.Site>(count);
+            foreach (Transform source in m_PatientParents)
+            {
+                // Clone only the patient and electrode transforms. The immutable site information
+                // is shared, while each displayed column owns its interactive renderers and state.
+                Transform patient = Instantiate(source, parent);
+                patient.name = source.name;
+                for (int i = 0; i < source.childCount; i++)
+                {
+                    Transform electrode = patient.GetChild(i);
+                    foreach (var info in m_ElectrodeSites[source.GetChild(i)])
+                    {
+                        var instance = Instantiate(m_SitePrefab, electrode);
+                        instance.name = info.Name;
+                        instance.layer = layer;
+                        instance.transform.localPosition = info.DefaultPosition;
+                        instance.GetComponent<MeshFilter>().sharedMesh = Core.Object3D.SharedMeshes.Site;
+                        var site = instance.GetComponent<Core.Object3D.Site>();
+                        site.Information = info;
+                        site.IsActive = true;
+                        sites.Add(site);
+                    }
+                }
+            }
+
+            return sites;
         }
 
         /// <summary>

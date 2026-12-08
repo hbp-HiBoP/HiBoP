@@ -92,6 +92,7 @@ namespace HBP.UI.Module3D
         {
             m_Scene = scene;
             m_IEEGOutdated.Initialize();
+            m_IEEGOutdated.gameObject.SetActive(scene.ProjectionState == ActivityProjectionState.Stale);
             for (int i = 0; i < m_Scene.Columns.Count; i++)
             {
                 m_ResizableGrid.AddColumn();

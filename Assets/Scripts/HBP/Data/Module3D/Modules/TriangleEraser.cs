@@ -42,11 +42,12 @@ namespace HBP.Data.Module3D
         private bool m_StrokePreviewDirty;
         private int m_LastPreviewFrame = -1;
         private float m_BrushRadiusMillimeters = 3f;
+        private int m_SelectedCount, m_SelectedErasedCount;
 
         public UnityEvent OnVisibilityMaskChanged { get; } = new();
         public bool MeshHasInvisibleTriangles { get; private set; }
-        public int SelectedCount { get; private set; }
-        public int SelectedErasedCount { get; private set; }
+        public int SelectedCount => HideErasedFaces ? m_SelectedCount - m_SelectedErasedCount : m_SelectedCount;
+        public int SelectedErasedCount => HideErasedFaces ? 0 : m_SelectedErasedCount;
         public bool CanInvertSelection => m_Visibility.Length > 0 && !IsComputingSelection;
         public bool CanCancelLastAction => m_History.Count != 0;
         public bool WillUndoVisibility => CanCancelLastAction && m_History[^1].Visibility != null;
@@ -173,7 +174,7 @@ namespace HBP.Data.Module3D
                 return false;
             var matrix = column.BrainMesh.transform.worldToLocalMatrix;
             TriangleSelectionGeometry geometry = Geometry;
-            int[] visibility = !includeErased && m_Visibility.Length == geometry.Count ? m_Visibility : null;
+            int[] visibility = (!includeErased || HideErasedFaces) && m_Visibility.Length == geometry.Count ? m_Visibility : null;
             if (!geometry.Raycast(matrix.MultiplyPoint3x4(ray.origin), matrix.MultiplyVector(ray.direction), visibility, m_Scene.MeshManager.CanClipBrainSurface ? m_Scene.Cuts : null, m_Scene.StrongCuts, ref distance, out face, out Vector3 weights))
                 return false;
 
@@ -203,8 +204,8 @@ namespace HBP.Data.Module3D
             ResetStrokeReference();
             m_Visibility = Enumerable.Repeat(1, surface.NumberOfTriangles).ToArray();
             m_Selection = new BitArray(m_Visibility.Length);
-            SelectedCount = 0;
-            SelectedErasedCount = 0;
+            m_SelectedCount = 0;
+            m_SelectedErasedCount = 0;
             ClearAtlasRegions();
             m_History.Clear();
             m_Geometry = null;
@@ -251,7 +252,7 @@ namespace HBP.Data.Module3D
 
         public void SelectTriangle(Column3D column, int face)
         {
-            if (IsComputingSelection || HasTriangleStroke || (uint)face >= (uint)m_Visibility.Length) return;
+            if (IsComputingSelection || HasTriangleStroke || (uint)face >= (uint)m_Visibility.Length || !CanSelectFace(face)) return;
             switch (Mode)
             {
                 case TriangleSelectionMode.Triangle:
@@ -272,10 +273,12 @@ namespace HBP.Data.Module3D
             face = -1;
             if (!CanContact(column)) return false;
             var frame = column.BrainMesh.transform;
-            return Geometry.Contact(center, frame.localToWorldMatrix, frame.worldToLocalMatrix, ContactCuts, m_Scene.StrongCuts, ref distance, out face);
+            return Geometry.Contact(center, frame.localToWorldMatrix, frame.worldToLocalMatrix, ContactCuts, m_Scene.StrongCuts, ref distance, out face, SelectionVisibility);
         }
 
         private List<Cut> ContactCuts => m_Scene.MeshManager.CanClipBrainSurface ? m_Scene.Cuts : null;
+        private int[] SelectionVisibility => HideErasedFaces ? m_Visibility : null;
+        private bool CanSelectFace(int face) => !HideErasedFaces || m_Visibility[face] != 0;
 
         private bool CanContact(Column3D column) => IsEnabled && HasEditableSurface && !m_Scene.IsClosing && !m_Scene.IsSurfaceRepresentationTransitioning && !m_Scene.SceneInformation.GeometryNeedsUpdate && column && column.BrainMesh && column.BrainMesh.activeInHierarchy && column.BrainMesh.TryGetComponent(out Renderer renderer) && renderer.enabled && !renderer.forceRenderingOff && Geometry.Count == m_Visibility.Length;
 
@@ -287,7 +290,7 @@ namespace HBP.Data.Module3D
             var frame = column.BrainMesh.transform;
             var localToWorld = displayedUnits ? Matrix4x4.identity : frame.localToWorldMatrix;
             var worldToLocal = displayedUnits ? Matrix4x4.identity : frame.worldToLocalMatrix;
-            return Geometry.BrushContacts(start, end, radius, localToWorld, worldToLocal, ContactCuts, m_Scene.StrongCuts, faces);
+            return Geometry.BrushContacts(start, end, radius, localToWorld, worldToLocal, ContactCuts, m_Scene.StrongCuts, faces, SelectionVisibility);
         }
 
         private readonly List<int> m_BrushFaces = new();
@@ -312,7 +315,7 @@ namespace HBP.Data.Module3D
 
         public bool RetouchTriangleStroke(int face)
         {
-            if (m_Stroke == null || (uint)face >= (uint)m_Selection.Length || m_Selection[face] == m_Stroke.Select)
+            if (m_Stroke == null || (uint)face >= (uint)m_Selection.Length || !CanSelectFace(face) || m_Selection[face] == m_Stroke.Select)
                 return false;
             ToggleSelection(face);
             m_Stroke.Faces.Add(face);
@@ -322,7 +325,7 @@ namespace HBP.Data.Module3D
 
         public bool RetouchStrokeSeed(Column3D column, int face, Func<bool> isCurrent, Action finished)
         {
-            if (m_Stroke is not { Ending: false } stroke || (uint)face >= (uint)m_Visibility.Length) return false;
+            if (m_Stroke is not { Ending: false } stroke || (uint)face >= (uint)m_Visibility.Length || !CanSelectFace(face)) return false;
             if (stroke.Mode == TriangleSelectionMode.Activity) return QueueActivitySelection(stroke, column, face, isCurrent, finished);
             if (stroke.Mode == TriangleSelectionMode.Angle)
             {
@@ -390,7 +393,7 @@ namespace HBP.Data.Module3D
             var changed = new List<int>();
             foreach (int face in faces)
             {
-                if (m_Selection[face] == select) continue;
+                if (m_Selection[face] == select || (select && !CanSelectFace(face))) continue;
                 ToggleSelection(face);
                 changed.Add(face);
             }
@@ -404,7 +407,7 @@ namespace HBP.Data.Module3D
             var changes = new List<int>();
             foreach (int face in SelectedFaces())
             foreach (int neighbor in Geometry.Neighbors(face))
-                if (m_Visibility[neighbor] == m_Visibility[face] && !m_Selection[neighbor])
+                if (!m_Selection[neighbor] && CanSelectFace(neighbor))
                     changes.Add(neighbor);
 
             var changed = new List<int>();
@@ -424,7 +427,7 @@ namespace HBP.Data.Module3D
         {
             if (SelectedCount == 0) return;
             if (keep)
-                ChangeVisibility(face => m_Selection[face] ? 1 : 0);
+                ChangeVisibility(face => m_Selection[face] && CanSelectFace(face) ? 1 : 0);
             else
                 ChangeVisibility(face => m_Selection[face] ? 0 : m_Visibility[face]);
         }
@@ -441,6 +444,7 @@ namespace HBP.Data.Module3D
             var changed = new List<int>(m_Visibility.Length);
             for (int face = 0; face < m_Visibility.Length; face++)
             {
+                if (!CanSelectFace(face)) continue;
                 ToggleSelection(face);
                 changed.Add(face);
             }
@@ -474,8 +478,8 @@ namespace HBP.Data.Module3D
             m_Visibility = (int[])mask.Clone();
             m_History.Clear();
             m_Selection.SetAll(false);
-            SelectedCount = 0;
-            SelectedErasedCount = 0;
+            m_SelectedCount = 0;
+            m_SelectedErasedCount = 0;
             ClearAtlasRegions();
             PublishVisibility();
             UpdatePreview();
@@ -501,18 +505,18 @@ namespace HBP.Data.Module3D
                 }
             }
 
-            var selection = SelectedFaces().ToList();
+            var selection = SelectedFaces(includeHidden: true).ToList();
             m_Selection.SetAll(false);
-            SelectedCount = 0;
-            SelectedErasedCount = 0;
+            m_SelectedCount = 0;
+            m_SelectedErasedCount = 0;
             Record(selection, visibility, ClearAtlasRegions());
         }
 
-        private IEnumerable<int> SelectedFaces()
+        private IEnumerable<int> SelectedFaces(bool includeHidden = false)
         {
-            if (SelectedCount == 0) yield break;
+            if ((includeHidden ? m_SelectedCount : SelectedCount) == 0) yield break;
             for (int face = 0; face < m_Selection.Length; face++)
-                if (m_Selection[face])
+                if (m_Selection[face] && (includeHidden || CanSelectFace(face)))
                     yield return face;
         }
 
@@ -520,8 +524,8 @@ namespace HBP.Data.Module3D
         {
             m_Selection[face] = !m_Selection[face];
             int delta = m_Selection[face] ? 1 : -1;
-            SelectedCount += delta;
-            if (m_Visibility[face] == 0) SelectedErasedCount += delta;
+            m_SelectedCount += delta;
+            if (m_Visibility[face] == 0) m_SelectedErasedCount += delta;
         }
 
         private void Record(List<int> selection, List<int> visibility, Dictionary<AtlasRegionKey, FaceChanges> previousRegions = null, bool updatePreview = true)

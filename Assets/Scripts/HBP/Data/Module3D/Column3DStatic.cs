@@ -216,21 +216,21 @@ namespace HBP.Data.Module3D
         }
 
 
-        public override void Initialize(int idColumn, Column baseColumn, Core.Object3D.Implantation3D implantation, List<GameObject> sceneSitePatientParent)
+        public override void Initialize(int idColumn, Column baseColumn, Core.Object3D.Implantation3D implantation, DisplayedObjects displayedObjects)
         {
             // Base initialization updates sites and can publish threshold changes.
             ActivityGenerator = new Core.DLL.IEEGGenerator();
-            base.Initialize(idColumn, baseColumn, implantation, sceneSitePatientParent);
+            base.Initialize(idColumn, baseColumn, implantation, displayedObjects);
         }
 
         /// <summary>
         /// Update the sites of this column (when changing the implantation of the scene)
         /// </summary>
         /// <param name="implantation">Selected implantation</param>
-        /// <param name="sceneSitePatientParent">List of the patient parent of the sites as instantiated in the scene</param>
-        public override void UpdateSites(Core.Object3D.Implantation3D implantation, List<GameObject> sceneSitePatientParent)
+        /// <param name="displayedObjects">Prepared site layout and prefab for this scene</param>
+        public override void UpdateSites(Core.Object3D.Implantation3D implantation, DisplayedObjects displayedObjects)
         {
-            base.UpdateSites(implantation, sceneSitePatientParent);
+            base.UpdateSites(implantation, displayedObjects);
 
             m_ElectrodesSizeScale = new List<Vector3>(RawElectrodes.NumberOfSites);
             m_ElectrodesPositiveColor = new List<bool>(RawElectrodes.NumberOfSites);
@@ -294,7 +294,7 @@ namespace HBP.Data.Module3D
                 }
 
                 if (!activity) site.IsActive = true;
-                site.GetComponent<MeshRenderer>().sharedMaterial = SharedMaterials.Site.GetSharedMaterial(site.State.IsHighlighted, siteType, site.State.Color);
+                site.DisplayMaterial = SharedMaterials.Site.GetSharedMaterial(site.State.IsHighlighted, siteType, site.State.Color);
                 site.transform.localScale *= gain;
             }
         }

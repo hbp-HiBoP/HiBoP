@@ -146,26 +146,26 @@ namespace HBP.Data.Module3D
             m_IndexReady = true;
         }
 
-        public bool Contact(Vector3 center, Matrix4x4 localToWorld, Matrix4x4 worldToLocal, List<Cut> cuts, bool strongCuts, ref float distance, out int face)
+        public bool Contact(Vector3 center, Matrix4x4 localToWorld, Matrix4x4 worldToLocal, List<Cut> cuts, bool strongCuts, ref float distance, out int face, int[] visible = null)
         {
             face = -1;
             if (Count == 0) return false;
             float best = distance * distance;
-            VisitContacts(center, center, distance, localToWorld, worldToLocal, cuts, strongCuts, null, false, ref best, ref face);
+            VisitContacts(center, center, distance, localToWorld, worldToLocal, visible, cuts, strongCuts, null, false, ref best, ref face);
             if (face < 0) return false;
             distance = Mathf.Sqrt(best);
             return true;
         }
 
-        public bool BrushContacts(Vector3 start, Vector3 end, float radius, Matrix4x4 localToWorld, Matrix4x4 worldToLocal, List<Cut> cuts, bool strongCuts, List<int> faces)
+        public bool BrushContacts(Vector3 start, Vector3 end, float radius, Matrix4x4 localToWorld, Matrix4x4 worldToLocal, List<Cut> cuts, bool strongCuts, List<int> faces, int[] visible = null)
         {
             if (Count == 0) return false;
             float limit = radius * radius;
             int closest = -1;
-            return VisitContacts(start, end, radius, localToWorld, worldToLocal, cuts, strongCuts, faces, faces == null, ref limit, ref closest);
+            return VisitContacts(start, end, radius, localToWorld, worldToLocal, visible, cuts, strongCuts, faces, faces == null, ref limit, ref closest);
         }
 
-        private bool VisitContacts(Vector3 start, Vector3 end, float radius, Matrix4x4 localToWorld, Matrix4x4 worldToLocal, List<Cut> cuts, bool strongCuts, List<int> results, bool any, ref float best, ref int face)
+        private bool VisitContacts(Vector3 start, Vector3 end, float radius, Matrix4x4 localToWorld, Matrix4x4 worldToLocal, int[] visible, List<Cut> cuts, bool strongCuts, List<int> results, bool any, ref float best, ref int face)
         {
             EnsureIndex();
             // The inverse transform may scale the sphere unevenly. Bound its extent along each local axis.
@@ -173,25 +173,26 @@ namespace HBP.Data.Module3D
             Vector3 localStart = worldToLocal.MultiplyPoint3x4(start), localEnd = worldToLocal.MultiplyPoint3x4(end);
             var bounds = new Bounds();
             bounds.SetMinMax(Vector3.Min(localStart, localEnd) - extent, Vector3.Max(localStart, localEnd) + extent);
-            return Visit(m_Root, bounds, start, end, localToWorld, worldToLocal, cuts, strongCuts, results, any, ref best, ref face);
+            return Visit(m_Root, bounds, start, end, localToWorld, worldToLocal, visible, cuts, strongCuts, results, any, ref best, ref face);
 
             float RowLength(int row) => new Vector3(worldToLocal[row, 0], worldToLocal[row, 1], worldToLocal[row, 2]).magnitude;
         }
 
-        private bool Visit(Node node, Bounds bounds, Vector3 start, Vector3 end, Matrix4x4 toWorld, Matrix4x4 toLocal, List<Cut> cuts, bool strongCuts, List<int> results, bool any, ref float best, ref int face)
+        private bool Visit(Node node, Bounds bounds, Vector3 start, Vector3 end, Matrix4x4 toWorld, Matrix4x4 toLocal, int[] visible, List<Cut> cuts, bool strongCuts, List<int> results, bool any, ref float best, ref int face)
         {
             if (!node.Bounds.Intersects(bounds)) return false;
             if (node.Left >= 0)
             {
-                bool left = Visit(m_Nodes[node.Left], bounds, start, end, toWorld, toLocal, cuts, strongCuts, results, any, ref best, ref face);
+                bool left = Visit(m_Nodes[node.Left], bounds, start, end, toWorld, toLocal, visible, cuts, strongCuts, results, any, ref best, ref face);
                 if (left && any) return true;
-                return Visit(m_Nodes[node.Right], bounds, start, end, toWorld, toLocal, cuts, strongCuts, results, any, ref best, ref face) || left;
+                return Visit(m_Nodes[node.Right], bounds, start, end, toWorld, toLocal, visible, cuts, strongCuts, results, any, ref best, ref face) || left;
             }
 
             bool found = false;
             for (int i = node.Start; i < node.Start + node.Count; i++)
             {
                 int candidate = m_Faces[i];
+                if (visible != null && visible[candidate] == 0) continue;
                 int offset = candidate * 3;
                 var a = Vertices[Triangles[offset]];
                 var b = Vertices[Triangles[offset + 1]];

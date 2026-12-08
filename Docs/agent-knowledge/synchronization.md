@@ -52,6 +52,11 @@ from these local scene/presentation values; see the settings section.
   at most five attempts, including malformed/aborted attempts. Do not put codes
   or secrets in discovery, logs or PlayerPrefs, or silently fall back to an
   unauthenticated mode. Normal restart preserves association.
+- Desktop and Quest require the same HiBoP product version and exchange it over
+  TLS before pairing or resuming an association. Reject incompatible releases
+  before requesting a code, installing shared data or opening a scene connection.
+  Keep the saved association for a retry after updating. Legacy peers report no
+  version and must be rejected before they can restore a session.
 - Product USB is NCM networking and discovery is mDNS/DNS-SD on USB and LAN.
   ADB is development tooling, never a runtime dependency or distributed binary.
   Keep the same application protocol, TLS identity and stored association across
@@ -80,9 +85,12 @@ Packaging and update identity are covered in [Builds and distribution](builds-an
 
 The transfer format is distinct from Desktop project persistence. Capture all
 ordered columns and dependencies needed by their existing functionality: useful
-patient/site metadata, modality data, trials/statistics, every required time
+patient/site metadata, modality data, the required trials/statistics, every required time
 sample, units/masks, configurations, selections, cuts/ROI and available anatomy.
-Do not reduce recordings to means or transfer an unrelated whole project. A
+Multi-patient iEEG deliveries keep the complete processed projection timeline, units
+and activity filter values. Individual iEEG trials for new offline correlations and
+standard-error curves for Desktop-served graphs are omitted. Single-patient
+deliveries retain their trials. Do not transfer an unrelated whole project. A
 multi-patient scene does not require individual patient anatomy it cannot display;
 opening a derived single-patient scene prepares that anatomy separately.
 
@@ -150,8 +158,8 @@ terminate an otherwise healthy socket merely for a domain rejection.
 
 | Operation family | Required behavior |
 | --- | --- |
-| Selections | Share scene/column/site/ROI/sphere identity. Column focus and the visualization's selected contact have independent keys and one retained unsent intent each. The site offer's column supplies visibility context; the checkpoint records one contact per visualization. Derive automatic cuts from the accepted contact and policy, and ROI masks from their accepted causes. Hover never selects a new context. |
-| Cuts and ROI spheres | Send complete small definitions atomically. Create/delete are reliable structural operations; definitions coalesce by object. Never renumber identities after deletion. |
+| Selections | Share scene/column/site/ROI/sphere identity. Column focus and the visualization's selected contact have independent keys. The site offer's column supplies visibility context; the checkpoint records one contact per visualization. A site selection or policy change that generates automatic cuts carries the replacement cut definitions in the same mutation. Derive ROI masks from their accepted causes. Hover never selects a new context. |
+| Cuts and ROI spheres | Send complete small definitions atomically. Create/delete and automatic cut replacement are reliable structural operations; definitions coalesce by object. Never renumber identities after deletion. Checkpoints retain the current cut roster even in automatic mode. |
 | Site state | A multi-site gesture/import is one final-value batch, preserving targeting/masking rules and skipping unchanged assignments. Blacklist affects scientific masks; highlight/color/ordered labels do not invalidate activity. |
 | ROI/filtering | Share ROI definitions and derive its mask locally. Filtering uses command plus canonical result as described under jobs. |
 | Scientific site placement | Send the Left/Right/Reset domain command. Do not silently substitute raw position arrays if cross-platform geometry parity fails. |
@@ -219,9 +227,11 @@ Derive this classification from actual computation dependencies, not accidental
 toolbar grouping. A local rendering update is not necessarily a field recompute.
 
 Projection requested state, automatic policy, readiness/staleness and generation
-are separate. Manual invalidation marks stale and waits for a click; automatic
-mode schedules the newest accepted generation. Removing activity cancels it and
-clears derived presentation. Ready results recheck input and incarnation identity.
+are separate. In manual mode, a change to the active ROI or scientific mask keeps
+the previous field available until the next calculation. Replacing the mesh
+clears the displayed field on both peers. Automatic mode schedules a replacement
+when the inputs are ready. Removing activity also clears the request. Ready
+results recheck input and incarnation identity.
 
 Cancel from either peer cancels the coordinated generation. After the 500 ms
 disconnect grace, cancel online jobs and unlock offline use; do not automatically

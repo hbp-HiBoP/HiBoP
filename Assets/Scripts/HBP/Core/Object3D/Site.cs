@@ -50,9 +50,22 @@ namespace HBP.Core.Object3D
         /// <summary>
         /// Full ID of this site
         /// </summary>
+        private string m_CachedPatientID, m_CachedName, m_FullID;
+
         public string FullID
         {
-            get { return PatientID + "_" + Name; }
+            get
+            {
+                string patientID = PatientID;
+                if (m_FullID == null || m_CachedPatientID != patientID || m_CachedName != Name)
+                {
+                    m_CachedPatientID = patientID;
+                    m_CachedName = Name;
+                    m_FullID = patientID + "_" + Name;
+                }
+
+                return m_FullID;
+            }
         }
 
         public string FullName
@@ -139,6 +152,7 @@ namespace HBP.Core.Object3D
             get { return m_IsFiltered; }
             set
             {
+                if (m_IsFiltered == value) return;
                 m_IsFiltered = value;
                 NotifyStateChanged(SiteStateChangeKind.ScientificMask);
             }
@@ -154,6 +168,7 @@ namespace HBP.Core.Object3D
             get { return m_IsBlackListed; }
             set
             {
+                if (m_IsBlackListed == value) return;
                 m_IsBlackListed = value;
                 NotifyStateChanged(SiteStateChangeKind.ScientificMask);
             }
@@ -353,6 +368,31 @@ namespace HBP.Core.Object3D
     /// </summary>
     public class Site : MonoBehaviour, IConfigurable
     {
+        private MeshRenderer m_Renderer;
+        private Material m_DisplayMaterial;
+        private Material m_PresentationMaterial;
+        private MeshRenderer SiteRenderer => m_Renderer != null ? m_Renderer : m_Renderer = GetComponent<MeshRenderer>();
+
+        /// <summary>The scientifically assigned appearance, including when a presentation renders it in a batch.</summary>
+        public Material DisplayMaterial
+        {
+            get => m_PresentationMaterial != null ? m_DisplayMaterial : SiteRenderer.sharedMaterial;
+            set
+            {
+                if (m_PresentationMaterial != null) m_DisplayMaterial = value;
+                else SiteRenderer.sharedMaterial = value;
+            }
+        }
+
+        public void SetPresentationMaterial(Material material)
+        {
+            if (m_PresentationMaterial == material) return;
+            if (m_PresentationMaterial == null) m_DisplayMaterial = SiteRenderer.sharedMaterial;
+            m_PresentationMaterial = material;
+            SiteRenderer.sharedMaterial = material != null ? material : m_DisplayMaterial;
+            if (material == null) m_DisplayMaterial = null;
+        }
+
         #region Properties
 
         /// <summary>
@@ -407,17 +447,35 @@ namespace HBP.Core.Object3D
         /// <summary>
         /// Information about this site (common to all sites with the same ID in the scene)
         /// </summary>
-        public SiteInformation Information { get; set; }
+        private SiteInformation m_Information;
+
+        public SiteInformation Information
+        {
+            get => m_Information ??= new();
+            set => m_Information = value;
+        }
 
         /// <summary>
         /// State of this site (one per site)
         /// </summary>
-        public SiteState State { get; set; }
+        private SiteState m_State;
+
+        public SiteState State
+        {
+            get => m_State ??= new();
+            set => m_State = value;
+        }
 
         /// <summary>
         /// Configuration of this site
         /// </summary>
-        public Data.SiteConfiguration Configuration { get; set; }
+        private Data.SiteConfiguration m_Configuration;
+
+        public Data.SiteConfiguration Configuration
+        {
+            get => m_Configuration ??= new();
+            set => m_Configuration = value;
+        }
 
         /// <summary>
         /// Associated data
@@ -444,17 +502,6 @@ namespace HBP.Core.Object3D
         /// Event called when loading or reseting the configuration of this site
         /// </summary>
         public UnityEvent OnChangeConfiguration = new();
-
-        #endregion
-
-        #region Private Methods
-
-        private void Awake()
-        {
-            Information = new SiteInformation();
-            State = new SiteState();
-            Configuration = new Data.SiteConfiguration();
-        }
 
         #endregion
 

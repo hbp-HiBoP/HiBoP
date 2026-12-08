@@ -115,9 +115,9 @@ namespace HBP.Data.Module3D
             }, null);
         }
 
-        public override void Initialize(int idColumn, Column baseColumn, Core.Object3D.Implantation3D implantation, List<GameObject> sceneSitePatientParent)
+        public override void Initialize(int idColumn, Column baseColumn, Core.Object3D.Implantation3D implantation, DisplayedObjects displayedObjects)
         {
-            base.Initialize(idColumn, baseColumn, implantation, sceneSitePatientParent);
+            base.Initialize(idColumn, baseColumn, implantation, displayedObjects);
 
             ActivityGenerator = new Core.DLL.FMRIGenerator();
             SelectedFMRIIndex = 0;

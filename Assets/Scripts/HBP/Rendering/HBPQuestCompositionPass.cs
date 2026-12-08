@@ -16,7 +16,8 @@ namespace HBP.Rendering
         private static readonly ShaderTagId CompositionTag = new("HBPQuestComposition");
         private static readonly ShaderTagId PeelType = new("Peel");
         private static readonly List<ShaderTagId> ForwardPasses = new() { new("SRPDefaultUnlit"), new("UniversalForward"), new("UniversalForwardOnly") };
-        private static readonly List<ShaderTagId> PeelPasses = new() { new("HBPQuestTransparent") };
+        private static readonly List<ShaderTagId> PeelPasses = new() { new("HBPQuestTransparent"), new("HBPQuestSiteLayers") };
+        private static readonly List<ShaderTagId> FarPasses = new() { new("HBPQuestTransparent"), new("HBPQuestSiteFar") };
         private static readonly List<ShaderTagId> SilhouettePasses = new() { new("HBPEdgeMask") };
         private static readonly List<ShaderTagId> ControllerHelpDepthPasses = new() { new("HBPQuestControllerDepth") };
         private static readonly List<ShaderTagId> ControllerHelpColorPasses = new() { new("HBPQuestControllerHelp") };
@@ -108,13 +109,14 @@ namespace HBP.Rendering
                 blendState = blend,
                 depthState = new DepthState(false, CompareFunction.Always)
             };
-            var tail = CreateList(renderGraph, frameData, PeelPasses, RenderQueueRange.transparent, cameraMask, SortingCriteria.BackToFront, state: tailState);
+            var tail = CreateList(renderGraph, frameData, FarPasses, RenderQueueRange.transparent, cameraMask, SortingCriteria.BackToFront, state: tailState);
+            const uint ordinaryLayers = ~HBPEdgeRendererFeature.QuestFarSiteRenderingLayerMask;
 
             TextureHandle previousDepth = TextureHandle.nullHandle;
             TextureHandle previousColor = TextureHandle.nullHandle;
             for (int index = 0; index < LayerCount; index++)
             {
-                var nearest = CreateList(renderGraph, frameData, PeelPasses, RenderQueueRange.transparent, cameraMask, SortingCriteria.CommonOpaque, state: nearestState);
+                var nearest = CreateList(renderGraph, frameData, PeelPasses, RenderQueueRange.transparent, cameraMask, SortingCriteria.CommonOpaque, state: nearestState, renderingLayerMask: ordinaryLayers);
                 colorDesc.name = LayerColorNames[index];
                 depthDesc.name = LayerDepthNames[index];
                 var color = inputs.Colors[index] = renderGraph.CreateTexture(colorDesc);
@@ -156,7 +158,7 @@ namespace HBP.Rendering
             // Miscellaneous forward transparents (for example the 3D diagnostic cursor) retain their native shaders.
             // The science shaders provide their own peel passes and are skipped in this renderer list.
             var skipPeel = new RenderStateBlock(RenderStateMask.Depth) { depthState = new DepthState(false, CompareFunction.Never) };
-            var other = CreateList(renderGraph, frameData, ForwardPasses, new RenderQueueRange(2501, HBPEdgeRendererFeature.QuestTimelineRenderQueue - 1), cameraMask, SortingCriteria.CommonTransparent, state: skipPeel, stateTag: PeelType);
+            var other = CreateList(renderGraph, frameData, ForwardPasses, new RenderQueueRange(2501, HBPEdgeRendererFeature.QuestTimelineRenderQueue - 1), cameraMask, SortingCriteria.CommonTransparent, state: skipPeel, stateTag: PeelType, renderingLayerMask: ordinaryLayers);
             RecordDraw(renderGraph, camera, "HBP Quest Forward Transparencies", other, resources.activeColorTexture, resources.activeDepthTexture);
 
             using (var builder = renderGraph.AddRasterRenderPass<CompositeData>("HBP Quest Compose Science", out var passData))

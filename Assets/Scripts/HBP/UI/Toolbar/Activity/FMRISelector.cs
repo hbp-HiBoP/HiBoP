@@ -45,9 +45,9 @@ namespace HBP.UI.Toolbar
         public override void UpdateInteractable()
         {
             bool isColumnFMRI = SelectedColumn is Column3DFMRI;
-            bool isGeneratorUpToDate = SelectedScene.IsGeneratorUpToDate;
+            bool hasProjectedActivity = SelectedScene.HasProjectedActivity;
 
-            m_Dropdown.gameObject.SetActive(isColumnFMRI && isGeneratorUpToDate);
+            m_Dropdown.gameObject.SetActive(isColumnFMRI && hasProjectedActivity);
         }
 
         /// <summary>

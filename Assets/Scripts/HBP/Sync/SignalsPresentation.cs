@@ -60,6 +60,15 @@ namespace HBP.Sync
         public SignalGraph[] Graphs = Array.Empty<SignalGraph>();
         public SignalMatrixRow[] Matrices = Array.Empty<SignalMatrixRow>();
         public const long DefaultBudgetBytes = 128L * 1024 * 1024;
+
+        internal SignalSnapshot WithGraph(SignalSnapshot graph, long revision)
+        {
+            var snapshot = (SignalSnapshot)MemberwiseClone();
+            snapshot.Revision = revision;
+            snapshot.Graphs = graph.Graphs;
+            snapshot.ActiveGraph = graph.ActiveGraph;
+            return snapshot;
+        }
     }
 
     /// <summary>Bounded binary contracts; all counts are checked before allocation.</summary>

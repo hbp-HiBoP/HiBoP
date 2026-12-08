@@ -80,6 +80,21 @@ namespace HBP.Tests.PlatformConfiguration
         }
 
         [Test]
+        public void SignalsSharesVisibilityAcrossTheGraphAndMatrix()
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Quest/UI/Quest Signals Window.prefab");
+            var fields = new SerializedObject(asset.GetComponent<QuestSignalsPanel>());
+            var body = (CanvasGroup)fields.FindProperty("signalsBody").objectReferenceValue;
+            var graph = (QuestSignalGraphView)fields.FindProperty("graph").objectReferenceValue;
+            var matrix = (QuestSignalMatrixGrid)fields.FindProperty("matrixGrid").objectReferenceValue;
+            var status = (Text)fields.FindProperty("status").objectReferenceValue;
+            Assert.That(body, Is.Not.Null);
+            Assert.That(graph.transform.IsChildOf(body.transform), Is.True);
+            Assert.That(matrix.transform.IsChildOf(body.transform), Is.True);
+            Assert.That(status.transform.IsChildOf(body.transform), Is.False);
+        }
+
+        [Test]
         public void AllInformationPanelReferencesAreSerializedOnTheirSceneInstances()
         {
             var bootstrap = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Quest/QuestBootstrap.prefab");

@@ -21,6 +21,102 @@ namespace HBP.Tests.Quest
     public sealed class QuestColumnPresentationTests
     {
         [Test]
+        public void DenseSitesMatchIndividualColorsThroughFourLayersAndSortedFarFragments()
+        {
+            using var f = new Fixture();
+            var owner = f.Columns[0];
+            var column = owner.Column;
+            var sites = new List<HBP.Core.Object3D.Site>();
+            var materials = new List<Material>();
+            var cameraObject = new GameObject("Site composition camera", typeof(Camera));
+            var camera = cameraObject.GetComponent<Camera>();
+            var target = new RenderTexture(128, 128, 24);
+            var pixels = new Texture2D(128, 128, TextureFormat.RGBA32, false);
+            var previousPipeline = QualitySettings.renderPipeline;
+            var previousTarget = RenderTexture.active;
+            try
+            {
+                QualitySettings.renderPipeline = AssetDatabase.LoadAssetAtPath<UnityEngine.Rendering.RenderPipelineAsset>("Assets/Settings/Rendering/HBP-Quest-URP.asset");
+                camera.enabled = false;
+                camera.clearFlags = CameraClearFlags.SolidColor;
+                camera.backgroundColor = Color.black;
+                camera.cullingMask = 1 << 31;
+                camera.targetTexture = target;
+                float unit = column.transform.lossyScale.x;
+                camera.nearClipPlane = unit;
+                camera.farClipPlane = 100 * unit;
+                camera.transform.SetPositionAndRotation(column.transform.TransformPoint(Vector3.back * 12), column.transform.rotation);
+                for (int i = 0; i < 256; i++)
+                {
+                    var item = new GameObject("Site", typeof(MeshFilter), typeof(MeshRenderer), typeof(SphereCollider), typeof(HBP.Core.Object3D.Site)) { layer = 31 };
+                    item.transform.SetParent(column.transform, false);
+                    item.GetComponent<MeshFilter>().sharedMesh = HBP.Core.Object3D.SharedMeshes.Site;
+                    var site = item.GetComponent<HBP.Core.Object3D.Site>();
+                    sites.Add(site);
+                    item.transform.localPosition = Vector3.forward * (2.2f * i);
+                    if (i >= 7)
+                    {
+                        site.IsActive = false;
+                        continue;
+                    }
+
+                    var material = new Material(Shader.Find("HBP/Site"));
+                    material.color = new Color(.15f + i * .12f, .8f - i * .1f, i % 2, .22f);
+                    materials.Add(material);
+                    site.DisplayMaterial = material;
+                }
+
+                // A separate ordinary transparent renderer must sort between two far sites.
+                var other = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                other.layer = 31;
+                other.transform.SetParent(column.transform, false);
+                other.transform.localPosition = Vector3.forward * 10;
+                other.GetComponent<MeshRenderer>().sharedMaterial = materials[0];
+                Color32 reference = CenterPixel();
+                Assert.That(reference.g, Is.GreaterThan(25));
+                typeof(Column3D).GetProperty("Sites").SetValue(column, sites);
+                f.View.CompletePlacement(f.Presentation);
+                void BeforeCamera(UnityEngine.Rendering.ScriptableRenderContext context, Camera renderingCamera) => typeof(QuestAnatomyView).GetMethod("BeforePipelineCamera", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(f.View, new object[] { context, renderingCamera });
+                Color32 actual;
+                UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering += BeforeCamera;
+                try
+                {
+                    actual = CenterPixel();
+                }
+                finally
+                {
+                    UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering -= BeforeCamera;
+                }
+
+                Assert.That(sites[0].GetComponent<MeshRenderer>().sharedMaterial.shader.name, Is.EqualTo("HBP/Quest/Site Far"));
+                Assert.That((int)actual.r, Is.EqualTo((int)reference.r).Within(2), $"expected {reference}, rendered {actual}");
+                Assert.That((int)actual.g, Is.EqualTo((int)reference.g).Within(2));
+                Assert.That((int)actual.b, Is.EqualTo((int)reference.b).Within(2));
+                Assert.That(sites[0].DisplayMaterial, Is.SameAs(materials[0]));
+                Assert.That(sites[0].GetComponent<SphereCollider>().enabled, Is.True);
+
+                Color32 CenterPixel()
+                {
+                    camera.Render();
+                    RenderTexture.active = target;
+                    pixels.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0);
+                    pixels.Apply();
+                    return pixels.GetPixel(64, 64);
+                }
+            }
+            finally
+            {
+                camera.targetTexture = null;
+                RenderTexture.active = previousTarget;
+                QualitySettings.renderPipeline = previousPipeline;
+                Object.DestroyImmediate(cameraObject);
+                Object.DestroyImmediate(target);
+                Object.DestroyImmediate(pixels);
+                foreach (var material in materials) Object.DestroyImmediate(material);
+            }
+        }
+
+        [Test]
         public void EdgesFollowPresentedVisualizationsAcrossSelectionChanges()
         {
             using var first = new Fixture();
@@ -251,6 +347,10 @@ namespace HBP.Tests.Quest
                 second.RefreshTimeline(0, headset.GetComponent<Camera>());
                 Assert.That(firstTimeline.gameObject.activeSelf && secondTimeline.gameObject.activeSelf, Is.True);
                 Assert.That(firstTimeline.transform.position.y, Is.LessThan(first.Columns[0].Manipulator.GrabCenter.y));
+                first.Scene.InvalidateActivityField(clearRenderedActivity: false);
+                Assert.That(first.Scene.ProjectionState, Is.EqualTo(ActivityProjectionState.Stale));
+                first.RefreshTimeline(0, headset.GetComponent<Camera>());
+                Assert.That(firstTimeline.gameObject.activeSelf, Is.True, "The retained projection remains navigable.");
                 first.View.SetTimelineVisibility(first.Scene, false);
                 Assert.That(firstTimeline.gameObject.activeSelf, Is.False);
                 Assert.That(secondTimeline.gameObject.activeSelf, Is.True);
@@ -314,6 +414,7 @@ namespace HBP.Tests.Quest
                 secondary.OnPointerExit(hover);
                 var source = f.Columns[0].Column.NavigationTimeline;
                 var other = f.Columns[1].Column.NavigationTimeline;
+                f.Scene.InvalidateActivityField(clearRenderedActivity: false);
                 step.onEndEdit.Invoke("3");
                 plus.onClick.Invoke();
                 loop.isOn = true;
@@ -490,6 +591,110 @@ namespace HBP.Tests.Quest
 
         private static void RefreshRow(QuestSceneRow row) => typeof(QuestSceneRow).GetMethod("Refresh", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(row, null);
 
+        [Test]
+        public async Task TriangleErasingSuspendsActivityAndClosesPopupsAcrossContexts()
+        {
+            using var first = new Fixture(dynamicFirst: true);
+            using var second = new Fixture();
+            using var surface = new HBP.Core.DLL.Surface();
+            using var grid = new HBP.Core.DLL.ActivityProjectionGrid();
+            using var generator = new HBP.Core.DLL.IEEGGenerator();
+            using var density = new HBP.Core.DLL.DensityGenerator();
+            typeof(HBP.Core.DLL.ActivityGenerator).GetProperty("ProjectionGrid").SetValue(generator, grid);
+            typeof(HBP.Core.DLL.ActivityGenerator).GetProperty("ProjectionGrid").SetValue(density, grid);
+            typeof(Column3D).GetProperty("ActivityGenerator").SetValue(first.Columns[0].Column, generator);
+            typeof(Column3D).GetProperty("ActivityGenerator").SetValue(first.Columns[1].Column, density);
+            first.SetProjection(ActivityProjectionState.Ready);
+            var firstEraser = PrepareEraser(first.Scene);
+            var secondEraser = PrepareEraser(second.Scene);
+            secondEraser.Mode = TriangleSelectionMode.Atlas;
+            QuestSceneTestBinding.Attach(first.View, second.Scene).AddRange(second.Columns);
+            first.View.SelectContext(first.Scene, first.Columns[0].Column);
+
+            var root = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Quest/UI/Quest Triangle Erasing Window.prefab"));
+            try
+            {
+                root.GetComponent<QuestWindowFollower>().enabled = false;
+                var panel = root.GetComponent<QuestTriangleErasingPanel>();
+                QuestWindowInteractionTests.Set(panel, "view", first.View);
+                root.GetComponent<QuestWindow>().Open();
+                var fields = new SerializedObject(panel);
+                var mode = (QuestDropdown)fields.FindProperty("mode").objectReferenceValue;
+                var atlas = (QuestDropdown)fields.FindProperty("atlas").objectReferenceValue;
+                var activity = (QuestTextInputField)fields.FindProperty("activity").objectReferenceValue;
+                var refresh = typeof(QuestTriangleErasingPanel).GetMethod("Refresh", BindingFlags.NonPublic | BindingFlags.Instance);
+                await UniTask.NextFrame();
+
+                mode.value = 3;
+                Assert.That(firstEraser.Mode, Is.EqualTo(TriangleSelectionMode.Activity));
+                Assert.That(panel.CapturesGrip, Is.True);
+                first.Scene.InvalidateActivityField(clearRenderedActivity: false);
+                mode.Show();
+                await UniTask.NextFrame();
+                var popup = mode.transform.Find("Dropdown List");
+                Assert.That(popup, Is.Not.Null);
+                var options = popup.GetComponentsInChildren<Toggle>();
+                Assert.That(options[3].interactable, Is.True);
+                Assert.That(options[4].interactable, Is.False);
+
+                first.View.SelectContext(first.Scene, first.Columns[1].Column);
+                refresh.Invoke(panel, null);
+                Assert.That(popup.gameObject.activeSelf, Is.False);
+                Assert.That(firstEraser.Mode, Is.EqualTo(TriangleSelectionMode.Activity));
+                Assert.That(activity.interactable, Is.False);
+                Assert.That(panel.CapturesGrip, Is.False);
+
+                Assert.That(first.View.SetColumnDisplayMode(first.Scene, QuestColumnDisplayMode.Split), Is.True);
+                first.Advance(1);
+                refresh.Invoke(panel, null);
+                Assert.That(panel.CapturesGrip, Is.True, "Split can still target the visible functional column.");
+                Assert.That(first.View.SetColumnDisplayMode(first.Scene, QuestColumnDisplayMode.Single), Is.True);
+                first.Advance(1);
+                refresh.Invoke(panel, null);
+                Assert.That(panel.CapturesGrip, Is.False);
+
+                mode.Show();
+                await UniTask.NextFrame();
+                popup = mode.transform.Find("Dropdown List");
+                Assert.That(popup.GetComponentsInChildren<Toggle>()[3].interactable, Is.False);
+                first.View.SelectContext(second.Scene, second.Columns[0].Column);
+                mode.onValueChanged.Invoke(0);
+                Assert.That(secondEraser.Mode, Is.EqualTo(TriangleSelectionMode.Atlas));
+                refresh.Invoke(panel, null);
+                Assert.That(popup.gameObject.activeSelf, Is.False);
+                Assert.That(mode.value, Is.EqualTo(4));
+                Assert.That(atlas.captionText.text, Is.EqualTo("Not available"));
+                Assert.That(atlas.interactable, Is.False);
+                Assert.That(firstEraser.IsEnabled, Is.False);
+
+                first.View.SelectContext(first.Scene, first.Columns[0].Column);
+                refresh.Invoke(panel, null);
+                Assert.That(mode.value, Is.EqualTo(3));
+                Assert.That(activity.interactable, Is.True);
+                Assert.That(panel.CapturesGrip, Is.True);
+                Assert.That(firstEraser.VisibilityMask, Is.All.EqualTo(1));
+                Assert.That(secondEraser.VisibilityMask, Is.All.EqualTo(1));
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+                typeof(Column3D).GetProperty("ActivityGenerator").SetValue(first.Columns[0].Column, null);
+                typeof(Column3D).GetProperty("ActivityGenerator").SetValue(first.Columns[1].Column, null);
+            }
+
+            TriangleEraser PrepareEraser(Base3DScene scene)
+            {
+                var meshManager = scene.gameObject.AddComponent<MeshManager>();
+                typeof(MeshManager).GetProperty("BrainSurface").SetValue(meshManager, surface);
+                QuestWindowInteractionTests.Set(scene, "m_MeshManager", meshManager);
+                var eraser = scene.gameObject.AddComponent<TriangleEraser>();
+                QuestWindowInteractionTests.Set(scene, "m_TriangleEraser", eraser);
+                QuestWindowInteractionTests.Set(eraser, "m_Scene", scene);
+                QuestWindowInteractionTests.Set(eraser, "m_Visibility", new[] { 1, 1 });
+                return eraser;
+            }
+        }
+
         private sealed class Fixture : IDisposable
         {
             private readonly GameObject data = new("Inactive scientific fixture"), root = new("Column presentations");
@@ -585,7 +790,6 @@ namespace HBP.Tests.Quest
             {
                 Scene.AllowCurrentSurfaceProjection();
                 typeof(Base3DScene).GetField("m_ProjectionState", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(Scene, state);
-                typeof(Base3DScene).GetField("m_IsGeneratorUpToDate", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(Scene, state == ActivityProjectionState.Ready);
             }
 
             public void Dispose()

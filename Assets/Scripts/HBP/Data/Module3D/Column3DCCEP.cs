@@ -55,6 +55,7 @@ namespace HBP.Data.Module3D
             get { return m_Mode; }
             set
             {
+                if (m_Mode == value) return;
                 m_Mode = value;
                 m_SelectedSiteSource = null;
                 m_SelectedSourceMarsAtlasLabel = -1;
@@ -226,6 +227,7 @@ namespace HBP.Data.Module3D
                     site.State.IsMasked = false;
                 }
             }
+
             DynamicParameters.RefreshSpanValues(this);
         }
 
@@ -515,10 +517,10 @@ namespace HBP.Data.Module3D
         /// Update the sites of this column (when changing the implantation of the scene)
         /// </summary>
         /// <param name="implantation">Selected implantation</param>
-        /// <param name="sceneSitePatientParent">List of the patient parent of the sites as instantiated in the scene</param>
-        public override void UpdateSites(Implantation3D implantation, List<GameObject> sceneSitePatientParent)
+        /// <param name="displayedObjects">Prepared site layout and prefab for this scene</param>
+        public override void UpdateSites(Implantation3D implantation, DisplayedObjects displayedObjects)
         {
-            base.UpdateSites(implantation, sceneSitePatientParent);
+            base.UpdateSites(implantation, displayedObjects);
             Sources = Sites.Where(s => ColumnCCEPData.Data.ProcessedValuesByChannelIDByStimulatedChannelID.Keys.Contains(s.Information.FullID)).ToList();
         }
 
@@ -569,7 +571,7 @@ namespace HBP.Data.Module3D
                 }
 
                 if (!activity) site.IsActive = true;
-                site.GetComponent<MeshRenderer>().sharedMaterial = SharedMaterials.Site.GetSharedMaterial(site.State.IsHighlighted, siteType, site.State.Color);
+                site.DisplayMaterial = SharedMaterials.Site.GetSharedMaterial(site.State.IsHighlighted, siteType, site.State.Color);
                 site.transform.localScale *= gain;
             }
         }

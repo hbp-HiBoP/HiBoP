@@ -147,7 +147,7 @@ namespace HBP.Tests.Transfer
             using var source = new SceneArchive(Path.Combine(directory, "source"));
             var payload = Fixture(source);
             if (missingResource) payload.Meshes[0].SimplifiedBoth = new string('b', 64) + ".bin";
-            else payload.Version++;
+            else payload.Version = ScenePayload.GroupedBufferFormatVersion + 1;
             string file = Path.Combine(directory, "invalid.hbscene");
             source.Write(payload, file);
             using var target = new SceneArchive(Path.Combine(directory, "target"), true, source.Globals);

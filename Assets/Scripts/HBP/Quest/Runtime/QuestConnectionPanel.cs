@@ -3,7 +3,6 @@ using System.Linq;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Net;
-using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -23,15 +22,16 @@ namespace HBP.Quest
         private CancellationTokenSource lifetime;
         private UniTask running = UniTask.CompletedTask;
         private QuestPairing pairing;
-        private string address, status = "Starting connection...";
+        private string pairingAddresses, status = "Starting connection...";
         private bool restarting;
-        private string identityPath, deviceName;
+        private string identityPath, deviceName, applicationVersion;
         private float nextRefresh;
 
         [Serializable]
         private sealed class NetworkSnapshot
         {
             public string usbStatus;
+            public bool cableConnected;
             public bool canRetry;
             public NetworkLink[] networks;
         }
@@ -60,7 +60,7 @@ namespace HBP.Quest
         private AndroidJavaObject networkMonitor;
         private NetworkListener networkListener;
         private int networkChanged = 1;
-        private bool showingPairingProgress;
+        private bool showingPairingProgress, showingVersionMismatch;
 
         private void WakeAdvertisement() => Interlocked.Exchange(ref networkChanged, 1);
 
@@ -88,12 +88,14 @@ namespace HBP.Quest
 #endif
             identityPath = System.IO.Path.Combine(root, "QuestPairing", "identity.pair");
             deviceName = SystemInfo.deviceName;
+            applicationVersion = Application.version;
         }
 
         private void OnEnable()
         {
             statusPanel.OnNewAssociationRequested.AddListener(NewAssociation);
             statusPanel.OnRetryUsbRequested.AddListener(RetryUsb);
+            statusPanel.ShowUsb(null, false);
 #if UNITY_ANDROID && !UNITY_EDITOR
             using var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
             using var activity = player.GetStatic<AndroidJavaObject>("currentActivity");
@@ -164,12 +166,14 @@ namespace HBP.Quest
             try
             {
                 status = "Preparing secure pairing...";
+                var context = SynchronizationContext.Current;
                 using var nextPairing = await UniTask.RunOnThreadPool(() =>
                 {
                     stop.ThrowIfCancellationRequested();
-                    return new QuestPairing(identityPath, deviceName, renew);
+                    return new QuestPairing(identityPath, deviceName, renew, applicationVersion: applicationVersion);
                 });
                 stop.ThrowIfCancellationRequested();
+                nextPairing.OnVersionMismatch += error => context.Post(_ => ShowVersionMismatchAsync(error, stop).Forget(Debug.LogException), null);
                 pairing = nextPairing;
                 status = "Select this Quest on Desktop, then click Pair.";
                 try
@@ -200,6 +204,23 @@ namespace HBP.Quest
             }
         }
 
+        private async UniTask ShowVersionMismatchAsync(QuestVersionMismatchException error, CancellationToken stop)
+        {
+            if (stop.IsCancellationRequested || showingVersionMismatch || !DialogBoxManager.IsInitialized) return;
+            showingVersionMismatch = true;
+            try
+            {
+                await DialogBoxManager.OpenAsync(DialogBoxType.Error, "Quest pairing failed", error.Message, stop, "OK");
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested)
+            {
+            }
+            finally
+            {
+                showingVersionMismatch = false;
+            }
+        }
+
         private async UniTask StopReceiverAsync(long key)
         {
             var receiver = receivers[key];
@@ -227,11 +248,10 @@ namespace HBP.Quest
 #if UNITY_ANDROID && !UNITY_EDITOR
             snapshot = JsonUtility.FromJson<NetworkSnapshot>(networkMonitor.Call<string>("snapshot"));
 #else
-            snapshot = new NetworkSnapshot { usbStatus = "USB networking is available in the Quest player", networks = new[] { new NetworkLink { addresses = new[] { "0.0.0.0" } } } };
+            snapshot = new NetworkSnapshot { networks = new[] { new NetworkLink { addresses = new[] { "0.0.0.0" } } } };
 #endif
             snapshot.networks ??= Array.Empty<NetworkLink>();
-            statusPanel.ShowUsb(snapshot.usbStatus, snapshot.canRetry);
-            address = string.Join(" / ", snapshot.networks.SelectMany(n => n.addresses ?? Array.Empty<string>()));
+            statusPanel.ShowUsb(snapshot.cableConnected ? snapshot.usbStatus : null, snapshot.cableConnected && snapshot.canRetry);
             foreach (long key in receivers.Keys.ToArray())
                 if (!snapshot.networks.Any(n => n.handle == key && n.generation == receivers[key].Generation) || receivers[key].Tasks.Any(t => t.IsCompleted))
                     await StopReceiverAsync(key);
@@ -279,9 +299,35 @@ namespace HBP.Quest
                 receivers.Add(network.handle, receiver);
                 networkMonitor?.Call("advertise", network.handle, Convert.ToBase64String(owner.Pin), deviceName);
             }
+
+            pairingAddresses = FormatPairingAddresses(snapshot.networks.Where(network => receivers.ContainsKey(network.handle)).SelectMany(network => receivers[network.handle].Listeners.Select(listener => (network.usb, ((IPEndPoint)listener.LocalEndpoint).Address))));
         }
 
-        public string Summary => session == null ? "Connection unavailable" : session.ReceptionState != AnatomyReceptionState.Idle ? "Receiving..." : session.IsReady ? pairing?.IsConnected == true || session.IsSynchronizationConnected ? "Connected" : "Offline" : pairing?.IsPaired == true ? "Paired" : "Pairing";
+        private static string FormatPairingAddresses(IEnumerable<(bool Usb, IPAddress Address)> candidates)
+        {
+            // Within each transport, prefer IPv4, then IPv6 without a Desktop interface scope.
+            var addresses = candidates.Where(candidate => !candidate.Address.Equals(IPAddress.Any) && !candidate.Address.Equals(IPAddress.IPv6Any)).OrderBy(candidate => candidate.Usb).ThenBy(candidate => candidate.Address.IsIPv6LinkLocal).ThenBy(candidate => candidate.Address.AddressFamily != AddressFamily.InterNetwork).GroupBy(candidate => candidate.Usb).Select(group =>
+            {
+                var ip = group.First().Address;
+                if (ip.IsIPv6LinkLocal) ip = new IPAddress(ip.GetAddressBytes());
+                return $"{(group.Key ? "USB" : "Wi-Fi")}: {ip}";
+            });
+            return string.Join("\n", addresses);
+        }
+
+        private string PairedStatus()
+        {
+            if (pairing.IsPreparing) return "Setting up Desktop data";
+            return session.ReceptionState switch
+            {
+                AnatomyReceptionState.Connecting => "Connecting to Desktop",
+                AnatomyReceptionState.Receiving => "Receiving visualization",
+                AnatomyReceptionState.Preparing => "Preparing visualization",
+                _ when session.IsSynchronizationConnected || receivers.Count > 0 && pairing.IsConnected => "Connected to Desktop",
+                _ when receivers.Count == 0 => "Waiting for a Wi-Fi or USB network",
+                _ => "Waiting for Desktop"
+            };
+        }
 
         private void Update()
         {
@@ -297,7 +343,7 @@ namespace HBP.Quest
             if (pairing == null)
                 statusPanel.ShowUnavailable(status);
             else if (pairing.IsPaired)
-                statusPanel.ShowPaired(pairing.DesktopAddress, CanChangePairing && !confirmingAssociation);
+                statusPanel.ShowPaired(pairing.DesktopAddress, CanChangePairing && !confirmingAssociation, PairedStatus());
             else
             {
                 if (pairingInProgress)
@@ -307,7 +353,7 @@ namespace HBP.Quest
                         ShowPairingProgressAsync(pairing, lifetime.Token).Forget(Debug.LogException);
                 }
 
-                statusPanel.ShowPairing(state.Value, address);
+                statusPanel.ShowPairing(state.Value, pairingAddresses, receivers.Count > 0, requested);
             }
         }
 

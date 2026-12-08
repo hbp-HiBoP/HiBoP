@@ -250,8 +250,8 @@ namespace HBP.Transfer.Scene
                     ["position"] = new JArray(site.transform.localPosition.x, site.transform.localPosition.y, site.transform.localPosition.z),
                     ["scale"] = new JArray(site.transform.localScale.x, site.transform.localScale.y, site.transform.localScale.z),
                     ["visible"] = site.IsActive, ["masked"] = site.State.IsMasked, ["filtered"] = site.State.IsFiltered, ["blacklisted"] = site.State.IsBlackListed,
-                    ["material"] = site.GetComponent<Renderer>().sharedMaterial.name,
-                    ["materialColor"] = ColorValues(site.GetComponent<Renderer>().sharedMaterial)
+                    ["material"] = site.DisplayMaterial.name,
+                    ["materialColor"] = ColorValues(site.DisplayMaterial)
                 }));
                 var cutTextures = new JArray();
                 for (int cutIndex = 0; cutIndex < scene.Cuts.Count; cutIndex++)

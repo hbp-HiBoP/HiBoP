@@ -12,6 +12,7 @@ namespace HBP.Quest
     {
         public Ray Ray;
         public bool Cancelled;
+        public float? DragFeedbackDistance { get; internal set; }
 
         public QuestPointerEventData(EventSystem system) : base(system)
         {
@@ -171,7 +172,7 @@ namespace HBP.Quest
 #endif
             // Presentation wrappers can move after the last physics tick.
             bool canHoverAtlas = HasAtlasHoverScene();
-            if (policy.EnableDistantAnatomy || canHoverAtlas) Physics.SyncTransforms();
+            if (policy.EnableDistantAnatomy || policy.PreferNearbyAnatomy || canHoverAtlas) Physics.SyncTransforms();
             if (cuts != null) cuts.Refresh();
             // Sample both poses before either hand can join or release a shared capture.
             SampleHand(0, left);
@@ -240,6 +241,7 @@ namespace HBP.Quest
             hand.ControllerHelpNearTarget = false;
             var data = hand.Data;
             bool valid = hand.Valid;
+            data.DragFeedbackDistance = null;
             bool pressed = hand.Primary.IsPressed();
             bool secondaryPressed = hand.Secondary.IsPressed();
             if (triangles != null)
@@ -281,6 +283,23 @@ namespace HBP.Quest
                 }
 
             GameObject target = data.pointerCurrentRaycast.gameObject;
+            bool hasUiHit = target != null;
+            bool loadingOverlay = modalDialog != null || IsLoadingOverlay(data.pointerCurrentRaycast);
+            var oldOwner = hand.Capture.Owner;
+            var candidate = loadingOverlay ? null : AnatomyCandidate(tracker.transform.position, !hasUiHit, data.Ray.origin);
+            // Inside the brain bounds, a pointed window competes with the remaining surface after cuts.
+            bool nearWindow = candidate != null && target != null && oldOwner == QuestInteractionOwner.None;
+            bool checkSurface = candidate == null ? policy.EnableDistantAnatomy : nearWindow && policy.PreferNearbyAnatomy;
+            float distantDistance = policy.RayDistance;
+            var distantCandidate = !loadingOverlay && checkSurface ? DistantAnatomyCandidate(data.Ray, out distantDistance, policy.EnableDistantAnatomy ? null : candidate) : null;
+            bool uiFirst = target != null && (distantCandidate == null || data.pointerCurrentRaycast.distance <= distantDistance);
+            bool near = candidate != null && (!nearWindow || !uiFirst && candidate == distantCandidate);
+            if (oldOwner != QuestInteractionOwner.UI && (!uiFirst || oldOwner == QuestInteractionOwner.Anatomy))
+            {
+                target = null;
+                data.pointerCurrentRaycast = default;
+            }
+
             var window = target != null ? target.GetComponentInParent<QuestWindow>() : null;
             if (window != hand.Hovered)
             {
@@ -293,14 +312,8 @@ namespace HBP.Quest
             data.position = data.pointerCurrentRaycast.screenPosition;
             data.delta = data.position - hand.LastPosition;
             hand.LastPosition = data.position;
-            bool loadingOverlay = modalDialog != null || IsLoadingOverlay(data.pointerCurrentRaycast);
             bool triangleGrip = !loadingOverlay && !HBP.UI.Tools.LoadingManager.IsPresenting && triangles != null && triangles.CapturesGrip;
             if (hand.Capture.Owner == QuestInteractionOwner.Triangle && (!triangleGrip || !triangles.IsCaptured(index))) Cancel(hand);
-            var candidate = loadingOverlay ? null : AnatomyCandidate(tracker.transform.position, target == null, data.Ray.origin);
-            bool near = candidate != null;
-            float distantDistance = policy.RayDistance;
-            var distantCandidate = !loadingOverlay && !near && policy.EnableDistantAnatomy ? DistantAnatomyCandidate(data.Ray, out distantDistance) : null;
-            bool uiFirst = target != null && (near || distantCandidate == null || data.pointerCurrentRaycast.distance <= distantDistance);
             var cutCandidate = !loadingOverlay && !triangleGrip && cuts != null ? cuts.Candidate(index) : null;
             var roiCandidate = !loadingOverlay && !triangleGrip && rois != null ? rois.Candidate(index, false) : null;
             if (roiCandidate != null && cutCandidate != null)
@@ -310,7 +323,6 @@ namespace HBP.Quest
                 else roiCandidate = null;
             }
 
-            var oldOwner = hand.Capture.Owner;
             float? secondaryRayDistance = null;
             if (!loadingOverlay && !triangleGrip && oldOwner == QuestInteractionOwner.None && cutCandidate == null && roiCandidate == null)
             {
@@ -324,7 +336,7 @@ namespace HBP.Quest
                     secondaryRayDistance = limit;
                 }
                 else if (roiCandidate != null) secondaryRayDistance = limit;
-                else if (target == null && rois != null)
+                else if (!hasUiHit && rois != null)
                 {
                     roiCandidate = rois.JoiningCandidate(index);
                 }
@@ -424,7 +436,8 @@ namespace HBP.Quest
             // Direct grabbing needs no ray; an existing UI capture keeps its feedback until release.
             bool useful = secondaryFeedback.HasValue || hand.Capture.Owner == QuestInteractionOwner.UI || (hand.Capture.Owner is not (QuestInteractionOwner.Cut or QuestInteractionOwner.ROI or QuestInteractionOwner.Triangle) && !near && (distantFeedback || (hand.Capture.Owner == QuestInteractionOwner.None && actionable && uiFirst)));
             Vector3 end = data.pointerCurrentRaycast.isValid ? data.pointerCurrentRaycast.worldPosition : data.Ray.GetPoint(policy.RayDistance);
-            if (secondaryFeedback is float depth) end = data.Ray.GetPoint(depth);
+            if (data.DragFeedbackDistance is float dragDepth) end = data.Ray.GetPoint(dragDepth);
+            else if (secondaryFeedback is float depth) end = data.Ray.GetPoint(depth);
             else if (distantFeedback) end = data.Ray.GetPoint(hand.Capture.Owner == QuestInteractionOwner.Anatomy ? hand.GrabDistance : distantDistance);
             Feedback(line, reticle, useful, data.Ray.origin, end, distantFeedback && !secondaryFeedback.HasValue);
             if (!loadingOverlay && hand.Capture.Owner == QuestInteractionOwner.None && oldOwner == QuestInteractionOwner.None)
@@ -598,21 +611,21 @@ namespace HBP.Quest
             return false;
         }
 
-        private QuestAnatomyManipulator DistantAnatomyCandidate(Ray ray, out float distance)
+        private QuestAnatomyManipulator DistantAnatomyCandidate(Ray ray, out float distance, QuestAnatomyManipulator onlyTarget)
         {
             distance = policy.RayDistance;
             QuestAnatomyManipulator nearest = null;
             if (anatomy == null) return null;
             QuestAnatomyManipulator grabbed = null;
             foreach (var column in anatomy.AllColumns)
-                if (anatomy.CanInteractWithColumn(column) && anatomy.Find(column.Scene)?.SurfaceHidden != true && column.Manipulator.IsGrabbed)
+                if (anatomy.CanInteractWithColumn(column) && column.Manipulator.IsGrabbed)
                 {
                     grabbed = column.Manipulator;
                     break;
                 }
 
             foreach (var column in anatomy.AllColumns)
-                if (anatomy.CanInteractWithColumn(column) && !column.Scene.IsSurfaceRepresentationTransitioning && anatomy.Find(column.Scene)?.SurfaceHidden != true && (cuts == null || !cuts.IsColumnLocked(column.Manipulator)) && !IsROIColumnCaptured(column.Manipulator) && (grabbed == null || grabbed == column.Manipulator) && column.Manipulator.Raycast(ray, distance, out float hitDistance))
+                if ((onlyTarget == null || onlyTarget == column.Manipulator) && anatomy.CanInteractWithColumn(column) && !column.Scene.IsSurfaceRepresentationTransitioning && (cuts == null || !cuts.IsColumnLocked(column.Manipulator)) && !IsROIColumnCaptured(column.Manipulator) && (grabbed == null || grabbed == column.Manipulator) && column.Manipulator.Raycast(ray, distance, out float hitDistance, anatomy.Find(column.Scene)?.SurfaceHidden == true))
                 {
                     nearest = column.Manipulator;
                     distance = hitDistance;

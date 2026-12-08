@@ -483,7 +483,7 @@ namespace HBP.Tests.PlayMode.Module3D
             var eraser = baseScene.TriangleEraser;
             eraser.ApplyExternalVisibility(CreateMask(eraser.VisibilityMask.Length, 0));
 
-            Dropdown dropdown = CreateDropdown("Triangle Mode Dropdown", "Triangle", "Angle", "Activity", "Atlas", "Brush");
+            Dropdown dropdown = CreateDropdown("Triangle Mode Dropdown", "Triangle", "Brush", "Angle", "Activity", "Atlas");
             InputField degrees = CreateInputField("Degrees Input", "30");
             InputField activity = CreateInputField("Activity Input", "20");
             InputField brushRadius = CreateInputField("Brush Radius", "3");
@@ -497,7 +497,7 @@ namespace HBP.Tests.PlayMode.Module3D
             regions.Window.transform.SetParent(regionsButton.transform, false);
             regions.Window.SetActive(false);
             regions.OnChangeWindowState = new BoolEvent();
-            Dropdown atlas = CreateDropdown("Atlas Dropdown", "No atlas loaded");
+            Dropdown atlas = CreateDropdown("Atlas Dropdown", "Option 1");
             Dropdown version = CreateDropdown("DiFuMo Version");
             TriangleErasingMode modeTool = CreateTool<TriangleErasingMode>("Triangle Erasing Mode", tool =>
             {
@@ -524,13 +524,17 @@ namespace HBP.Tests.PlayMode.Module3D
             }, baseScene, selectedColumn, selectedView);
             modeTool.Initialize();
 
+            eraser.Mode = TriangleSelectionMode.Brush;
             modeTool.UpdateStatus();
+            Assert.That(dropdown.value, Is.EqualTo(1));
+            dropdown.value = 0;
+            Assert.That(eraser.Mode, Is.EqualTo(TriangleSelectionMode.Triangle));
             Assert.That(degrees.gameObject.activeInHierarchy, Is.False);
             Assert.That(activity.gameObject.activeInHierarchy, Is.False);
             remove.isOn = true;
             Assert.That(add.isOn, Is.False);
             Assert.That(eraser.RemoveFromSelection, Is.True);
-            dropdown.value = (int)TriangleSelectionMode.Angle;
+            dropdown.value = 2;
             degrees.text = "45";
             AssertNoException("Triangle erasing degrees edit", () => degrees.onEndEdit.Invoke("45"));
 
@@ -539,19 +543,40 @@ namespace HBP.Tests.PlayMode.Module3D
             Assert.That(degrees.gameObject.activeInHierarchy, Is.True);
             Assert.That(remove.gameObject.activeInHierarchy, Is.False);
 
-            dropdown.value = (int)TriangleSelectionMode.Activity;
+            dropdown.value = 3;
+            Assert.That(eraser.Mode, Is.EqualTo(TriangleSelectionMode.Angle));
+            Assert.That(dropdown.value, Is.EqualTo(2));
+
+            eraser.Mode = TriangleSelectionMode.Activity;
+            modeTool.UpdateStatus();
             Assert.That(degrees.gameObject.activeInHierarchy, Is.False);
             Assert.That(activity.gameObject.activeInHierarchy, Is.True);
-            Assert.That(activity.interactable, Is.True);
+            Assert.That(activity.interactable, Is.False);
             activity.onEndEdit.Invoke("35");
-            Assert.That(eraser.ActivityTolerance, Is.EqualTo(35));
+            Assert.That(eraser.ActivityTolerance, Is.EqualTo(20));
 
-            dropdown.value = (int)TriangleSelectionMode.Atlas;
+            dropdown.value = 4;
+            Assert.That(eraser.Mode, Is.EqualTo(TriangleSelectionMode.Activity));
+            eraser.Mode = TriangleSelectionMode.Atlas;
+            modeTool.UpdateStatus();
             Assert.That(atlas.gameObject.activeInHierarchy, Is.True);
+            Assert.That(atlas.options.Select(option => option.text), Is.EqualTo(new[] { "Not available" }));
+            Assert.That(atlas.interactable, Is.False);
             Assert.That(version.gameObject.activeInHierarchy, Is.False);
             Assert.That(regionsButton.interactable, Is.False);
 
-            dropdown.value = (int)TriangleSelectionMode.Brush;
+            Base3DScene otherScene = CreateIsolatedCutsTriangleErasingScene(scene, temp, "other");
+            modeTool.SelectedScene = otherScene;
+            modeTool.UpdateStatus();
+            Assert.That(dropdown.value, Is.EqualTo(0));
+            Assert.That(atlas.gameObject.activeSelf, Is.False);
+            modeTool.SelectedScene = baseScene;
+            modeTool.UpdateStatus();
+            Assert.That(dropdown.value, Is.EqualTo(4));
+            Assert.That(eraser.Mode, Is.EqualTo(TriangleSelectionMode.Atlas));
+            Assert.That(atlas.options[0].text, Is.EqualTo("Not available"));
+
+            dropdown.value = 1;
             Assert.That(brushRadius.gameObject.activeInHierarchy, Is.True);
             Assert.That(remove.gameObject.activeInHierarchy && remove.isOn, Is.True);
             Assert.That(eraser.BrushRadiusMillimeters, Is.EqualTo(3));
@@ -562,7 +587,7 @@ namespace HBP.Tests.PlayMode.Module3D
             Assert.That(eraser.BrushRadiusMillimeters, Is.EqualTo(4.25f));
             Assert.That(brushRadius.text, Is.EqualTo("4.25"));
 
-            dropdown.value = (int)TriangleSelectionMode.Triangle;
+            dropdown.value = 0;
             Assert.That(brushRadius.gameObject.activeInHierarchy, Is.False);
             Assert.That(eraser.RemoveFromSelection, Is.True);
             Assert.That(remove.gameObject.activeInHierarchy && remove.isOn, Is.True);
@@ -701,6 +726,151 @@ namespace HBP.Tests.PlayMode.Module3D
             eraser.CancelLastAction();
             eraser.ApplySelection(false);
             Assert.That(eraser.VisibilityMask, Is.EqualTo(new[] { 0, 0, 1, 0 }));
+        }
+
+        [Test]
+        [Category("PlayMode.CutsTriangleErasing")]
+        public void TriangleEraser_HidingErasedFacesSuppressesOnlyTheErasedPreview()
+        {
+            using PlayModeTempDirectoryScope temp = new();
+            using PlayModeApplicationStateScope appState = new(temp.Path);
+            using PlayModePersistentDataScope persistentData = new(temp.Path);
+            using PlayModeSceneScope scene = new("CutsTriangleErasingHideErasedFaces");
+            Base3DScene baseScene = CreateIsolatedCutsTriangleErasingScene(scene, temp);
+            var eraser = baseScene.TriangleEraser;
+            int[] mask = CreateMask(eraser.VisibilityMask.Length, 1);
+            mask[0] = 0;
+            eraser.ApplyExternalVisibility(mask);
+            baseScene.SceneInformation.GeometryNeedsUpdate = false;
+
+            GameObject overlay = new("Preview");
+            overlay.transform.SetParent(baseScene.transform, false);
+            var filter = overlay.AddComponent<MeshFilter>();
+            var renderer = overlay.AddComponent<MeshRenderer>();
+            int publications = 0;
+            eraser.OnVisibilityMaskChanged.AddListener(() => publications++);
+            eraser.IsEnabled = true;
+            eraser.SelectTriangle(null, 0);
+            eraser.PresentPreview(filter, renderer, true);
+            Assert.That(renderer.enabled, Is.True);
+            Assert.That(filter.sharedMesh.GetIndexCount(0), Is.EqualTo(3));
+            Assert.That(filter.sharedMesh.GetIndexCount(1), Is.EqualTo(3));
+
+            eraser.HideErasedFaces = true;
+            eraser.PresentPreview(filter, renderer, true);
+            Assert.That(renderer.enabled, Is.False);
+            Assert.That(eraser.SelectedCount, Is.Zero);
+
+            eraser.SelectTriangle(null, 1);
+            eraser.PresentPreview(filter, renderer, true);
+            Assert.That(renderer.enabled, Is.True);
+            Assert.That(filter.sharedMesh.GetIndexCount(0), Is.Zero);
+            Assert.That(filter.sharedMesh.GetIndexCount(1), Is.EqualTo(3));
+            Assert.That(filter.sharedMesh.GetIndexCount(2), Is.EqualTo(6));
+
+            eraser.HideErasedFaces = false;
+            eraser.PresentPreview(filter, renderer, true);
+            Assert.That(filter.sharedMesh.GetIndexCount(0), Is.EqualTo(3));
+            Assert.That(filter.sharedMesh.GetIndexCount(1), Is.EqualTo(6));
+            Assert.That(eraser.SelectedErasedCount, Is.EqualTo(1));
+            Assert.That(eraser.VisibilityMask, Is.EqualTo(mask));
+            Assert.That(publications, Is.Zero);
+
+            eraser.HideErasedFaces = true;
+            eraser.ApplySelection(keep: true);
+            Assert.That(eraser.VisibilityMask, Is.EqualTo(new[] { 0, 1, 0, 0 }));
+            eraser.CancelLastAction();
+            Assert.That(eraser.VisibilityMask, Is.EqualTo(mask));
+            Assert.That(eraser.SelectedCount, Is.EqualTo(1));
+            eraser.HideErasedFaces = false;
+            Assert.That(eraser.SelectedCount, Is.EqualTo(2));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        [Category("PlayMode.CutsTriangleErasing")]
+        public void TriangleEraser_BrushAndTargetingRespectHiddenErasedFaces(bool displayedUnits)
+        {
+            using PlayModeTempDirectoryScope temp = new();
+            using PlayModeApplicationStateScope appState = new(temp.Path);
+            using PlayModePersistentDataScope persistentData = new(temp.Path);
+            using PlayModeSceneScope scene = new("CutsTriangleErasingBrushVisibility");
+            Base3DScene baseScene = CreateIsolatedCutsTriangleErasingScene(scene, temp);
+            var brain = GetPrivateField<DisplayedObjects>(baseScene, "m_DisplayedObjects").Brain;
+            CreateSelectedColumn(scene, baseScene, "brush-visibility", brain, includeView: false);
+            var eraser = baseScene.TriangleEraser;
+            eraser.ApplyExternalVisibility(new[] { 0, 1, 1, 1 });
+            baseScene.SceneInformation.GeometryNeedsUpdate = false;
+            baseScene.SceneInformation.CollidersNeedUpdate = false;
+            eraser.IsEnabled = true;
+            eraser.Mode = TriangleSelectionMode.Brush;
+
+            var column = baseScene.Columns.Single();
+            var frame = column.BrainMesh.transform;
+            frame.localScale = Vector3.one * .001f;
+            var surface = baseScene.MeshManager.BrainSurface;
+            var vertices = surface.CopyVertexPositions();
+            var faces = surface.CopyTriangleIndices();
+            Vector3 a = vertices[faces[0]], b = vertices[faces[1]], c = vertices[faces[2]];
+            Vector3 center = (a + b + c) / 3f;
+            Vector3 worldCenter = frame.TransformPoint(center);
+            Vector3 outward = frame.TransformDirection(Vector3.Cross(b - a, c - a).normalized);
+            var ray = new Ray(worldCenter + outward * .00005f, -outward);
+            Vector3 brushPoint = displayedUnits ? center : worldCenter;
+            const float contactRadius = .00005f;
+
+            Assert.That(baseScene.TryGetDesktopTriangleTarget(ray, column, out int face, out _), Is.True);
+            Assert.That(face, Is.Zero);
+            float distance = contactRadius;
+            Assert.That(eraser.TryContact(column, worldCenter, ref distance, out face), Is.True);
+            Assert.That(face, Is.Zero);
+            Assert.That(eraser.HasBrushContact(column, worldCenter, worldCenter, contactRadius), Is.True);
+            Assert.That(eraser.BeginTriangleStroke(), Is.True);
+            eraser.RetouchBrushStroke(column, brushPoint, brushPoint, displayedUnits);
+            eraser.EndTriangleStroke();
+            Assert.That(eraser.SelectedCount, Is.EqualTo(4));
+            Assert.That(eraser.SelectedErasedCount, Is.EqualTo(1));
+
+            eraser.ClearSelection();
+            eraser.HideErasedFaces = true;
+            Assert.That(baseScene.TryGetDesktopTriangleTarget(ray, column, out face, out _) && face == 0, Is.False);
+            distance = contactRadius;
+            Assert.That(eraser.TryContact(column, worldCenter, ref distance, out _), Is.False);
+            Assert.That(eraser.HasBrushContact(column, worldCenter, worldCenter, contactRadius), Is.False);
+            Assert.That(eraser.BeginTriangleStroke(), Is.True);
+            eraser.RetouchBrushStroke(column, brushPoint, brushPoint, displayedUnits);
+            eraser.EndTriangleStroke();
+            Assert.That(eraser.SelectedCount, Is.EqualTo(3));
+            eraser.HideErasedFaces = false;
+            Assert.That(eraser.SelectedErasedCount, Is.Zero);
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        [Category("PlayMode.CutsTriangleErasing")]
+        public void TriangleEraser_ExpandSelectionCrossesVisibilityBoundary(int seed)
+        {
+            using PlayModeTempDirectoryScope temp = new();
+            using PlayModeApplicationStateScope appState = new(temp.Path);
+            using PlayModePersistentDataScope persistentData = new(temp.Path);
+            using PlayModeSceneScope scene = new("CutsTriangleErasingMixedVisibilityExpansion");
+            Base3DScene baseScene = CreateIsolatedCutsTriangleErasingScene(scene, temp);
+            var eraser = baseScene.TriangleEraser;
+            var visibility = new[] { 0, 1, 1, 0 };
+            eraser.ApplyExternalVisibility(visibility);
+            int publications = 0;
+            eraser.OnVisibilityMaskChanged.AddListener(() => publications++);
+
+            eraser.SelectTriangle(null, seed);
+            eraser.ExpandSelection();
+            Assert.That(eraser.SelectedCount, Is.EqualTo(4));
+            Assert.That(eraser.SelectedErasedCount, Is.EqualTo(2));
+
+            eraser.CancelLastAction();
+            Assert.That(eraser.SelectedCount, Is.EqualTo(1));
+            Assert.That(eraser.SelectedErasedCount, Is.EqualTo(1 - visibility[seed]));
+            Assert.That(eraser.VisibilityMask, Is.EqualTo(visibility));
+            Assert.That(publications, Is.Zero);
         }
 
         [Test]

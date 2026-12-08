@@ -126,10 +126,12 @@ namespace HBP.Quest
             if (Mathf.Abs(determinant) < .000001f) return;
             Vector3 offset = origin - a;
             float u = Vector3.Dot(offset, p) / determinant;
-            if (u < 0 || u > 1) return;
+            // Adjacent segments share an edge. Roundoff must not leave a gap at the center of a button.
+            const float edgeTolerance = .00001f;
+            if (u < -edgeTolerance || u > 1 + edgeTolerance) return;
             Vector3 q = Vector3.Cross(offset, edge1);
             float v = Vector3.Dot(direction, q) / determinant;
-            if (v < 0 || u + v > 1) return;
+            if (v < -edgeTolerance || u + v > 1 + edgeTolerance) return;
             float distance = Vector3.Dot(edge2, q) / determinant;
             if (distance < 0 || distance >= nearest) return;
             nearest = distance;

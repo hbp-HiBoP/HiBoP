@@ -14,6 +14,10 @@ namespace HBP.Quest
         [SerializeField] private QuestTimeline timeline;
         [SerializeField] private MeshFilter trianglePreview;
         private MeshRenderer trianglePreviewRenderer;
+        private QuestSiteBatch siteBatch;
+        private List<HBP.Core.Object3D.Site> boundSites;
+        private List<HBP.Core.Object3D.Site> submittedSites;
+        private bool? renderersVisible;
         private QuestAnatomyView view;
         private QuestAnatomyView.Presentation presentation;
         private Base3DScene scene;
@@ -23,7 +27,7 @@ namespace HBP.Quest
         public Transform ScientificFrame => scientificFrame;
         public Column3D Column { get; private set; }
         public QuestAnatomyManipulator Manipulator => manipulator;
-        internal bool HasProjectedTimeline => scene != null && !scene.IsClosing && Column?.NavigationTimeline is { Length: > 1 } && scene.HasSurfaceActivityProjection;
+        internal bool HasProjectedTimeline => scene != null && !scene.IsClosing && Column?.NavigationTimeline is { Length: > 1 } && scene.HasProjectedActivity;
         internal bool HasTimeline => presentation is { ShowTimeline: true, SurfaceHidden: false } && HasProjectedTimeline;
 
         internal void BindTimeline(QuestAnatomyView owner, QuestAnatomyView.Presentation state)
@@ -59,7 +63,7 @@ namespace HBP.Quest
 
         public void Bind(Base3DScene source, Column3D column)
         {
-            if (scene != null) scene.OnBrainRaycastMeshUpdated.RemoveListener(OnBrainRaycastMeshUpdated);
+            Unbind();
             scene = source;
             Column = column;
             column.transform.SetParent(scientificFrame, false);
@@ -70,6 +74,8 @@ namespace HBP.Quest
             manipulator.Bind(column, source);
             manipulator.SetRaycastMesh(scene.BrainRaycastMesh);
             scene.OnBrainRaycastMeshUpdated.AddListener(OnBrainRaycastMeshUpdated);
+            scene.OnSitesRenderingUpdated.AddListener(OnSitesUpdated);
+            scene.OnSitePositionCommandExecuted.AddListener(OnSitePositionChanged);
             if (selectionRing != null) selectionRing.Bind(source, column);
             if (trianglePreview != null)
             {
@@ -81,19 +87,79 @@ namespace HBP.Quest
 
         private void OnBrainRaycastMeshUpdated(Mesh mesh) => manipulator.SetRaycastMesh(mesh);
 
-        private void OnDestroy()
+        private void OnSitesUpdated() => siteBatch?.MarkDirty();
+        private void OnSitePositionChanged(SitePositionCommand command) => submittedSites = null;
+
+        private void Unbind()
         {
-            if (scene != null) scene.OnBrainRaycastMeshUpdated.RemoveListener(OnBrainRaycastMeshUpdated);
+            if (scene != null)
+            {
+                scene.OnBrainRaycastMeshUpdated.RemoveListener(OnBrainRaycastMeshUpdated);
+                scene.OnSitesRenderingUpdated.RemoveListener(OnSitesUpdated);
+                scene.OnSitePositionCommandExecuted.RemoveListener(OnSitePositionChanged);
+            }
+
+            siteBatch?.Dispose();
+            siteBatch = null;
+            boundSites = null;
+            submittedSites = null;
+            renderersVisible = null;
+        }
+
+        private void OnDestroy() => Unbind();
+
+        internal void ApplyRenderingVisibility(bool visible, bool surfaceHidden)
+        {
+            if (!ReferenceEquals(boundSites, Column?.Sites))
+            {
+                boundSites = Column.Sites;
+                renderersVisible = null;
+            }
+
+            if (renderersVisible != visible)
+            {
+                foreach (var renderer in GetComponentsInChildren<Renderer>(true)) renderer.forceRenderingOff = !visible;
+                renderersVisible = visible;
+                siteBatch?.MarkDirty();
+                SetSelectionFeedbackVisible(visible);
+            }
+
+            // These meshes can be created or replaced between two camera callbacks.
+            if (Column?.BrainMesh != null) SetHidden(Column.BrainMesh, !visible || surfaceHidden);
+            if (Column?.BrainCutMeshes != null)
+                foreach (var cut in Column.BrainCutMeshes)
+                    SetHidden(cut, !visible);
+            foreach (var sphere in spheres) SetHidden(sphere.gameObject, !visible);
+        }
+
+        private static void SetHidden(GameObject target, bool hidden)
+        {
+            if (target != null && target.TryGetComponent<Renderer>(out var renderer) && renderer.forceRenderingOff != hidden)
+                renderer.forceRenderingOff = hidden;
+        }
+
+        internal void SubmitSites(Camera camera)
+        {
+            if (!ReferenceEquals(submittedSites, boundSites))
+            {
+                siteBatch?.Dispose();
+                submittedSites = boundSites;
+                siteBatch = QuestSiteBatch.Create(Column);
+            }
+
+            siteBatch?.Draw(camera);
         }
 
         public void Hide()
         {
+            renderersVisible = null;
             if (selectionRing != null) selectionRing.SetHidden(true);
             foreach (var renderer in GetComponentsInChildren<Renderer>(true)) renderer.forceRenderingOff = true;
         }
 
         public void Show()
         {
+            renderersVisible = null;
             if (selectionRing != null) selectionRing.SetHidden(false);
             foreach (var renderer in GetComponentsInChildren<Renderer>(true)) renderer.forceRenderingOff = false;
         }

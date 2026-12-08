@@ -22,6 +22,7 @@ namespace HBP.Data.Module3D
         private static bool s_ResetStandardResourcesWhenUnused;
         private static UniTask s_StandardPreparation = UniTask.CompletedTask;
         private UserPreferences m_ObservedPreferences;
+        private Core.Enums.SiteInfluenceByDistanceType m_ObservedInfluenceRule;
 
         public bool IsClosing => m_DestroyRequested;
 
@@ -82,6 +83,13 @@ namespace HBP.Data.Module3D
         private void PreferencesChanged()
         {
             if (m_DestroyRequested) return;
+            var rule = m_ObservedPreferences.Visualization._3D.SiteInfluenceByDistance;
+            if (rule != m_ObservedInfluenceRule)
+            {
+                m_ObservedInfluenceRule = rule;
+                InvalidateActivityField(clearRenderedActivity: false);
+            }
+
             UpdateCutNumber(m_DisplayedObjects.BrainCutMeshes.Count);
             SceneInformation.CutsNeedUpdate = true;
             SceneInformation.FunctionalSurfaceNeedsUpdate = true;

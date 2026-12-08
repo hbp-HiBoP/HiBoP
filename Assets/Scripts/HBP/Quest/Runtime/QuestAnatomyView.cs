@@ -38,6 +38,7 @@ namespace HBP.Quest
         private readonly List<UniTask> releases = new();
         private Presentation current;
         private Base3DScene preparingScene;
+        private readonly List<Renderer> sourceRenderers = new();
         private CancellationTokenSource preparation;
         private Task preparationCompletion = Task.CompletedTask;
         public IReadOnlyList<Presentation> Scenes => scenes;
@@ -66,7 +67,15 @@ namespace HBP.Quest
         }
 
         private void BeforeCamera(Camera camera) => UpdateRenderingVisibility(camera);
-        private void BeforePipelineCamera(UnityEngine.Rendering.ScriptableRenderContext context, Camera camera) => UpdateRenderingVisibility(camera);
+
+        private void BeforePipelineCamera(UnityEngine.Rendering.ScriptableRenderContext context, Camera camera)
+        {
+            UpdateRenderingVisibility(camera);
+            foreach (var presentation in scenes)
+            foreach (var column in presentation.columns)
+                if (column != null && IsColumnPresented(column) && !presentation.Scene.IsClosing)
+                    column.SubmitSites(camera);
+        }
 
         private void Awake()
         {
@@ -341,21 +350,17 @@ namespace HBP.Quest
             bool hasVisibleEdges = false;
             // Preparation advances on the PlayerLoop. Keep its scientific renderers
             // hidden even if it completes after LateUpdate, before either render pipeline draws.
-            if (preparingScene != null)
-                foreach (var renderer in preparingScene.GetComponentsInChildren<Renderer>(true))
-                    renderer.forceRenderingOff = true;
+            if (preparingScene != null) HideSourceRenderers(preparingScene);
             foreach (var presentation in scenes)
             {
                 // Scientific source objects (including newly added ROI spheres) are
                 // copied into the column frames; their millimetre-sized originals stay hidden.
-                foreach (var renderer in presentation.Scene.GetComponentsInChildren<Renderer>(true)) renderer.forceRenderingOff = true;
+                HideSourceRenderers(presentation.Scene);
                 foreach (var column in presentation.columns)
                     if (column != null)
                     {
                         bool visible = IsColumnPresented(column);
-                        foreach (var renderer in column.GetComponentsInChildren<Renderer>(true))
-                            renderer.forceRenderingOff = !visible || presentation.SurfaceHidden && column.Column != null && renderer.gameObject == column.Column.BrainMesh;
-                        column.SetSelectionFeedbackVisible(visible);
+                        column.ApplyRenderingVisibility(visible, presentation.SurfaceHidden);
                         if (edges != null && visible && column.Column is { } data)
                         {
                             bool enabled = presentation.Scene.EdgeMode;
@@ -367,6 +372,15 @@ namespace HBP.Quest
             }
 
             if (edges != null) edges.EdgesEnabled = hasVisibleEdges;
+        }
+
+        private void HideSourceRenderers(Base3DScene source)
+        {
+            source.GetComponentsInChildren(true, sourceRenderers);
+            foreach (var renderer in sourceRenderers)
+                if (!renderer.forceRenderingOff)
+                    renderer.forceRenderingOff = true;
+            sourceRenderers.Clear();
         }
 
         private static bool UpdateEdgeRenderer(GameObject surface, bool enabled)
@@ -388,7 +402,6 @@ namespace HBP.Quest
         {
             if (Scene != null && Scene.IsVisible)
             {
-                Scene.InvalidateActivityField();
                 Scene.UpdateGenerator();
             }
         }

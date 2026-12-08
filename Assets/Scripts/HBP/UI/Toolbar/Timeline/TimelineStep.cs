@@ -85,7 +85,7 @@ namespace HBP.UI.Toolbar
         public override void UpdateInteractable()
         {
             bool isColumnDynamicOrFMRI = SelectedColumn?.NavigationTimeline != null;
-            bool areAmplitudesComputed = SelectedScene.IsGeneratorUpToDate;
+            bool areAmplitudesComputed = SelectedScene.HasProjectedActivity;
 
             m_Minus.interactable = isColumnDynamicOrFMRI && areAmplitudesComputed;
             m_InputField.interactable = isColumnDynamicOrFMRI && areAmplitudesComputed;

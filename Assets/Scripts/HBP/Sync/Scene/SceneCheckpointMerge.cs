@@ -70,11 +70,11 @@ namespace HBP.Sync.Scene
             foreach (var record in checkpoint.SiteColors) state.Put(record.Value, 0);
             foreach (var record in checkpoint.CutDefinitions) state.Put(record.Value, 1);
             foreach (var record in checkpoint.TimelineAnchors) state.Put(record.Value, 2);
-            foreach (var record in checkpoint.T09Records) state.Put(record.Value, 3);
-            foreach (var record in checkpoint.T10Records.OrderBy(record => record.Value is CreateRoi roi ? roi.Order : record.Value is CreateCut cut ? cut.Order : 0)) state.Put(record.Value, 4);
-            foreach (var record in checkpoint.T11Records) state.Put(record.Value, 5);
-            foreach (var record in checkpoint.T12Records) state.SetCell("filters", new Cell(6, record.Encode()));
-            foreach (var record in checkpoint.T13Records) state.SetCell("correlations", new Cell(7, record.Encode()));
+            foreach (var record in checkpoint.PresentationRecords) state.Put(record.Value, 3);
+            foreach (var record in checkpoint.StructureRecords.OrderBy(record => record.Value is CreateRoi roi ? roi.Order : record.Value is CreateCut cut ? cut.Order : 0)) state.Put(record.Value, 4);
+            foreach (var record in checkpoint.ConfigurationRecords) state.Put(record.Value, 5);
+            foreach (var record in checkpoint.SiteFilterRecords) state.SetCell("filters", new Cell(6, record.Encode()));
+            foreach (var record in checkpoint.CorrelationRecords) state.SetCell("correlations", new Cell(7, record.Encode()));
             return state;
         }
 
@@ -95,7 +95,8 @@ namespace HBP.Sync.Scene
                 byte[] prefix = Encoding.UTF8.GetBytes(key + "\0" + cell.Section);
                 sha.TransformBlock(prefix, 0, prefix.Length, prefix, 0);
                 sha.TransformFinalBlock(cell.Bytes, 0, cell.Bytes.Length);
-                for (int i = 0; i < m_Hash.Length; i++) m_Hash[i] ^= sha.Hash[i];
+                byte[] digest = sha.Hash;
+                for (int i = 0; i < m_Hash.Length; i++) m_Hash[i] ^= digest[i];
             }
 
             Mix(previous);
@@ -109,6 +110,15 @@ namespace HBP.Sync.Scene
 
         private void Put(Mutation mutation, byte section)
         {
+            if (mutation.ReplacementCuts is { } cuts)
+            {
+                RemovePrefix("cut/");
+                Put(new SetCutOrder(Array.Empty<CutId>()), 4);
+                for (int i = 0; i < cuts.Count; i++)
+                    Put(new CreateCut(cuts[i].CutId, cuts[i], i), 4);
+                mutation = mutation is SetSelectedSite site ? new SetSelectedSite(site.ColumnId, site.SiteId) : new SetSceneBoolean(((SetSceneBoolean)mutation).Property, ((SetSceneBoolean)mutation).Value);
+            }
+
             switch (mutation)
             {
                 case SetConfigurationTransaction transaction:
@@ -189,11 +199,6 @@ namespace HBP.Sync.Scene
                 case SetSelectedSite value:
                     SetCell(MutationKey(value), new Cell(3, Encoding.UTF8.GetBytes(value.SiteId?.Value ?? string.Empty), value));
                     return;
-                case SetSceneBoolean { Property: SceneBooleanProperty.AutomaticCutAroundSelectedSite, Value: true } value:
-                    RemovePrefix("cut/");
-                    Put(new SetCutOrder(Array.Empty<CutId>()), 4);
-                    Store(MutationKey(value), value, 3);
-                    return;
                 case SetSiteFilterResult value:
                     SetCell("filters", new Cell(6, new SiteFilterCheckpointRecord(value.RosterHash, value.SiteCount, value.InclusionBits).Encode()));
                     return;
@@ -259,11 +264,11 @@ namespace HBP.Sync.Scene
             var colors = new List<SiteColorCheckpointRecord>();
             var cuts = new List<CutDefinitionCheckpointRecord>();
             var timelines = new List<TimelineAnchorCheckpointRecord>();
-            var t09 = new List<T09CheckpointRecord>();
-            var t10 = new List<T10CheckpointRecord>();
-            var t11 = new List<T11CheckpointRecord>();
-            var t12 = new List<SiteFilterCheckpointRecord>();
-            var t13 = new List<CorrelationCheckpointRecord>();
+            var presentationRecords = new List<ScenePresentationCheckpointRecord>();
+            var structureRecords = new List<SceneStructureCheckpointRecord>();
+            var configurationRecords = new List<SceneConfigurationCheckpointRecord>();
+            var siteFilterRecords = new List<SiteFilterCheckpointRecord>();
+            var correlationRecords = new List<CorrelationCheckpointRecord>();
             var packedSites = new HashSet<string>(StringComparer.Ordinal);
             var assignments = new List<SiteConfigurationAssignment>();
             foreach (var group in Cells.Where(entry => entry.Key.StartsWith("site/", StringComparison.Ordinal)).GroupBy(entry => entry.Key.Substring(0, entry.Key.LastIndexOf('/') + 1)))
@@ -278,10 +283,9 @@ namespace HBP.Sync.Scene
                 foreach (var entry in group) packedSites.Add(entry.Key);
             }
 
-            t11.AddRange(SceneMutationCheckpointCodec.CreateSiteConfigurationRecords(assignments));
+            configurationRecords.AddRange(SceneMutationCheckpointCodec.CreateSiteConfigurationRecords(assignments));
             var orderedCuts = Cells.Values.Select(cell => cell.Mutation).OfType<SetCutOrder>().SingleOrDefault()?.CutIds.Select(id => id.Value).ToList() ?? new List<string>();
-            bool automaticCuts = Cells.Values.Any(cell => cell.Mutation is SetSceneBoolean { Property: SceneBooleanProperty.AutomaticCutAroundSelectedSite, Value: true });
-            string[] cutIds = automaticCuts ? Array.Empty<string>() : Cells.Values.Select(cell => cell.Mutation).OfType<CreateCut>().Select(value => value.CutId.Value).OrderBy(id => orderedCuts.Contains(id) ? orderedCuts.IndexOf(id) : int.MaxValue).ThenBy(id => id, StringComparer.Ordinal).ToArray();
+            string[] cutIds = Cells.Values.Select(cell => cell.Mutation).OfType<CreateCut>().Select(value => value.CutId.Value).OrderBy(id => orderedCuts.Contains(id) ? orderedCuts.IndexOf(id) : int.MaxValue).ThenBy(id => id, StringComparer.Ordinal).ToArray();
             for (int i = 0; i < cutIds.Length; i++)
             {
                 string prefix = Cut(cutIds[i]);
@@ -289,11 +293,11 @@ namespace HBP.Sync.Scene
                 var count = (SetCutDefinition)Cells[prefix + "count"].Mutation;
                 var orientation = (SetCutDefinition)Cells[prefix + "orientation"].Mutation;
                 var definition = new SetCutDefinition(position.CutId, orientation.Orientation, orientation.Flip, count.NumberOfCuts, position.Position, orientation.NormalX, orientation.NormalY, orientation.NormalZ);
-                t10.Add(new T10CheckpointRecord(new CreateCut(definition.CutId, definition, i)));
+                structureRecords.Add(new SceneStructureCheckpointRecord(new CreateCut(definition.CutId, definition, i)));
                 cuts.Add(new CutDefinitionCheckpointRecord(definition));
             }
 
-            if (Cells.ContainsKey("cut-order")) t10.Add(new T10CheckpointRecord(new SetCutOrder(cutIds.Select(id => new CutId(id)))));
+            if (Cells.ContainsKey("cut-order")) structureRecords.Add(new SceneStructureCheckpointRecord(new SetCutOrder(cutIds.Select(id => new CutId(id)))));
             int roiOrder = 0;
             var roiIds = ReadOrder("roi-order");
             foreach (var roi in Cells.Values.Select(cell => cell.Mutation).OfType<CreateRoi>().OrderBy(value => roiIds.Contains(value.RoiId.Value) ? roiIds.IndexOf(value.RoiId.Value) : int.MaxValue).ThenBy(value => value.RoiId.Value, StringComparer.Ordinal))
@@ -302,7 +306,7 @@ namespace HBP.Sync.Scene
                 var name = (RenameRoi)Cells[prefix + "name"].Mutation;
                 var sphereIds = ReadOrder(prefix + "sphere-order");
                 var spheres = Cells.Where(entry => entry.Key.StartsWith(prefix + "sphere/", StringComparison.Ordinal)).Select(entry => ((SetRoiSphereDefinition)entry.Value.Mutation).Definition).OrderBy(value => sphereIds.Contains(value.SphereId.Value) ? sphereIds.IndexOf(value.SphereId.Value) : int.MaxValue).ThenBy(value => value.SphereId.Value, StringComparer.Ordinal);
-                t10.Add(new T10CheckpointRecord(new CreateRoi(roi.RoiId, name.Name, spheres, roiOrder++)));
+                structureRecords.Add(new SceneStructureCheckpointRecord(new CreateRoi(roi.RoiId, name.Name, spheres, roiOrder++)));
             }
 
             foreach (var entry in Cells)
@@ -314,15 +318,15 @@ namespace HBP.Sync.Scene
                 {
                     case 0: colors.Add(new SiteColorCheckpointRecord((SetSiteColor)cell.Mutation)); break;
                     case 2: timelines.Add(new TimelineAnchorCheckpointRecord((SetTimelineAnchor)cell.Mutation)); break;
-                    case 3: t09.Add(T09CheckpointRecord.FromMutation(cell.Mutation)); break;
-                    case 4: t10.Add(new T10CheckpointRecord(cell.Mutation)); break;
-                    case 5: t11.Add(new T11CheckpointRecord(cell.Mutation)); break;
-                    case 6: t12.Add(SiteFilterCheckpointRecord.Decode(cell.Bytes)); break;
-                    case 7: t13.Add(CorrelationCheckpointRecord.Decode(cell.Bytes)); break;
+                    case 3: presentationRecords.Add(ScenePresentationCheckpointRecord.FromMutation(cell.Mutation)); break;
+                    case 4: structureRecords.Add(new SceneStructureCheckpointRecord(cell.Mutation)); break;
+                    case 5: configurationRecords.Add(new SceneConfigurationCheckpointRecord(cell.Mutation)); break;
+                    case 6: siteFilterRecords.Add(SiteFilterCheckpointRecord.Decode(cell.Bytes)); break;
+                    case 7: correlationRecords.Add(CorrelationCheckpointRecord.Decode(cell.Bytes)); break;
                 }
             }
 
-            return new SceneMutationCheckpoint(colors, cuts, timelines, t09, t10, t11, t12, t13);
+            return new SceneMutationCheckpoint(colors, cuts, timelines, presentationRecords, structureRecords, configurationRecords, siteFilterRecords, correlationRecords);
         }
     }
 
@@ -371,6 +375,21 @@ namespace HBP.Sync.Scene
             }
 
             bool Changed(SceneCheckpointState side, string key) => baseline == null || !Equal(baseline, side, key);
+            string selectionKey = keys.FirstOrDefault(key => Cell(desktop, key)?.Mutation is SetSelectedSite || Cell(quest, key)?.Mutation is SetSelectedSite);
+            string automaticKey = keys.FirstOrDefault(key => Cell(desktop, key)?.Mutation is SetSceneBoolean { Property: SceneBooleanProperty.AutomaticCutAroundSelectedSite } || Cell(quest, key)?.Mutation is SetSceneBoolean { Property: SceneBooleanProperty.AutomaticCutAroundSelectedSite });
+            if (baseline != null && selectionKey != null && automaticKey != null)
+            {
+                var cutKeys = keys.Where(key => key == "cut-order" || key.StartsWith("cut/", StringComparison.Ordinal)).ToArray();
+                bool ResetOn(SceneCheckpointState side) => Cell(side, automaticKey)?.Mutation is SetSceneBoolean { Value: true } && Cell(side, selectionKey)?.Mutation is SetSelectedSite { SiteId: not null } && (Changed(side, selectionKey) || Changed(side, automaticKey));
+                bool CompetesWithReset(SceneCheckpointState side, SceneCheckpointState other) => ResetOn(side) && (!ResetOn(other) || !Equal(side, other, selectionKey)) && (cutKeys.Any(key => Changed(other, key) && !Equal(side, other, key)) || Changed(other, selectionKey) && !Equal(side, other, selectionKey) || Changed(other, automaticKey) && !Equal(side, other, automaticKey));
+                if (CompetesWithReset(desktop, quest) || CompetesWithReset(quest, desktop))
+                {
+                    var related = cutKeys.Append(selectionKey).Append(automaticKey);
+                    Join(related);
+                    conflicts.UnionWith(related);
+                }
+            }
+
             // Existence conflicts include every dependent edit, including selections.
             foreach (string exists in keys.Where(key => key.EndsWith("/exists", StringComparison.Ordinal)))
             {

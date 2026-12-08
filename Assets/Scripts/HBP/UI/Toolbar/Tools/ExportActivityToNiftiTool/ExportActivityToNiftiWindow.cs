@@ -33,7 +33,7 @@ namespace HBP.UI.Toolbar
 
         public override async void OK()
         {
-            if (!Module3DMain.SelectedScene.IsGeneratorUpToDate)
+            if (!Module3DMain.SelectedScene.HasProjectedActivity)
             {
                 DialogBoxManager.Open(Core.Enums.DialogBoxType.Error, "Activity not projected", "The activity is not projected on the brain. Please project the activity before exporting it as Nifti.", "OK").Forget();
                 return;

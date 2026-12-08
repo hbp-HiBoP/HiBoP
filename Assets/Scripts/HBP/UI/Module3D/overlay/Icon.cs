@@ -85,7 +85,7 @@ namespace HBP.UI.Module3D
 
                 dynamicColumn.OnUpdateCurrentTimelineID.AddListener(() =>
                 {
-                    if (!scene.IsGeneratorUpToDate) return;
+                    if (!scene.HasProjectedActivity) return;
 
                     Core.Data.Processed.Icon icon = m_Icons.FirstOrDefault((i) => i.StartPosition <= dynamicColumn.Timeline.CurrentIndex && i.EndPosition >= dynamicColumn.Timeline.CurrentIndex);
                     if (icon == null)

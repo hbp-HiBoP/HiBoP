@@ -275,7 +275,9 @@ namespace HBP.Data.Module3D
                 throw new InvalidOperationException("No mesh is available for selection.");
 
             bool selectionChanged = SelectedMeshID != meshID;
+            if (!selectionChanged && ReferenceSurface != null) return;
             SelectedMeshID = meshID;
+            if (selectionChanged) m_Scene.InvalidateActivityField();
             try
             {
                 ApplySelectedMeshCapabilities();
@@ -342,10 +344,11 @@ namespace HBP.Data.Module3D
         {
             MeshPart selected = SelectedMesh.SupportsHemispheres ? meshPartToDisplay : MeshPart.Both;
             bool changed = MeshPartToDisplay != selected;
+            if (!changed) return;
             MeshPartToDisplay = selected;
             m_Scene.SceneInformation.GeometryNeedsUpdate = true;
             m_Scene.InvalidateSurfaceProjection();
-            if (changed) OnDisplaySelectionChanged.Invoke();
+            OnDisplaySelectionChanged.Invoke();
         }
 
         /// <summary>

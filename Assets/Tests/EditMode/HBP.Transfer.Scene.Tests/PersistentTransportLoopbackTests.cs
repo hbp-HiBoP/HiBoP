@@ -60,14 +60,12 @@ namespace HBP.Sync.Tests
             LiveActivityProjectionSessionPair sessions = null;
             try
             {
-                var capture = Activator.CreateInstance(FindLoadedType("HBP.UI.Informations.SignalPresentationCapture"), true);
-                InvokePrivateMethod(capture, "Capture", wrapper);
                 sessions = await LiveActivityProjectionSessionPair.ConnectAsync(desktop.Scene, quest.Scene, CreatePreparedBinding());
                 await WaitUntilAsync(() => (bool)sessions.QuestOwner.GetType().GetProperty("SupportsSignals", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(sessions.QuestOwner), "Desktop did not advertise its Signals publisher.");
                 var buffer = (SignalPresentationBuffer)InvokePrivateMethod(sessions.QuestOwner, "OpenSignals", SignalSnapshot.DefaultBudgetBytes);
                 string failure = null;
                 buffer.Failed += value => failure = value;
-                await WaitUntilAsync(() => buffer.Current != null || failure != null, "An inactive Desktop information source did not publish its empty state.");
+                await WaitUntilAsync(() => buffer.IsComplete || failure != null, "An inactive Desktop information source did not publish its empty state.");
                 Assert.That(failure, Is.Null);
                 Assert.That(buffer.Current.Graphs, Is.Empty);
                 var curveData = HBP.Data.Informations.Graphs.CurveData.CreateRegular(new[] { 10f, 20f, 30f }, 0, 1000, UnityEngine.Color.cyan);
@@ -75,11 +73,13 @@ namespace HBP.Sync.Tests
                 var curves = Array.CreateInstance(curveType, 1);
                 curves.SetValue(Activator.CreateInstance(curveType, "A1", curveData, true, "curve-A1", Array.CreateInstance(curveType, 0), UnityEngine.Color.cyan), 0);
                 var graphProperty = modelType.GetProperty("Graphs", BindingFlags.Instance | BindingFlags.NonPublic);
-                var graphs = Array.CreateInstance(graphProperty.PropertyType.GetElementType(), 1);
-                graphs.SetValue(Activator.CreateInstance(graphProperty.PropertyType.GetElementType(), curves, new HBP.Core.Tools.TimeWindow(0, 1000), true), 0);
+                var graphs = Array.CreateInstance(graphProperty.PropertyType.GetElementType(), 2);
+                graphs.SetValue(Activator.CreateInstance(graphProperty.PropertyType.GetElementType(), Array.CreateInstance(curveType, 0), new HBP.Core.Tools.TimeWindow(-100, 0), true), 0);
+                graphs.SetValue(Activator.CreateInstance(graphProperty.PropertyType.GetElementType(), curves, new HBP.Core.Tools.TimeWindow(0, 1000), true), 1);
                 graphProperty.SetValue(model, graphs);
+                SetAutoProperty(model, "ActiveGraph", 1);
                 InvokePrivateMethod(model, "Touch");
-                await WaitUntilAsync(() => buffer.Current?.Graphs.Length == 1, "Desktop's computed curve was not published from the hidden view.");
+                await WaitUntilAsync(() => buffer.IsComplete && buffer.Current.Graphs.Length == 1, "Desktop's computed curve was not published from the hidden view.");
                 var received = buffer.Current.Graphs[0].Curves[0];
                 Assert.That(received.Name, Is.EqualTo("A1"));
                 Assert.That(received.Color[1], Is.EqualTo(1));
@@ -87,7 +87,7 @@ namespace HBP.Sync.Tests
                 graphProperty.SetValue(model, Array.CreateInstance(graphProperty.PropertyType.GetElementType(), 0));
                 UnityEngine.Object.DestroyImmediate(curveData);
                 InvokePrivateMethod(model, "Touch");
-                await WaitUntilAsync(() => buffer.Current != null && buffer.Current.Graphs.Length == 0, "Desktop's empty update left old scientific content on Quest.");
+                await WaitUntilAsync(() => buffer.IsComplete && buffer.Current.Graphs.Length == 0, "Desktop's empty update left old scientific content on Quest.");
                 Assert.That(buffer.Resources, Is.Empty);
                 Assert.That(sourceRoot.activeSelf, Is.False);
                 InvokePrivateMethod(sessions.QuestOwner, "CloseSignals");
@@ -174,9 +174,10 @@ namespace HBP.Sync.Tests
             }
         }
 
-        [Test]
+        [TestCase(false)]
+        [TestCase(true)]
         [Category("Sync.SceneFocused")]
-        public async Task SignalsWindow_ReceivesBulkAndSettingsWithoutBlockingMutationsAndContainsProtocolErrors()
+        public async Task SignalsWindow_ReceivesBulkAndSettingsWithoutBlockingMutationsAndContainsProtocolErrors(bool split)
         {
             using var desktop = new SessionSceneFixture(1);
             using var quest = new SessionSceneFixture(1);
@@ -195,43 +196,85 @@ namespace HBP.Sync.Tests
                     Matrices = new[] { new SignalMatrixRow { Title = "Eight trials", Min = -50, Max = 50, Selected = Enumerable.Repeat(true, 8).ToArray(), Cells = new[] { new SignalMatrix { Resource = matrixKey, Rows = 8, Columns = 16384, End = 1000, WindowEnd = 1000, Unit = "µV" } } } }
                 };
 
-                void Send(SignalMessageKind kind, long revision, byte[] bytes = null, string key = "", int total = 0)
+                void Send(SignalMessageKind kind, long revision, byte[] bytes = null, string key = "", int total = 0, SignalPresentationPart part = SignalPresentationPart.All)
                 {
-                    var message = new SignalMessage { Kind = kind, Generation = buffer.Generation, Revision = revision, Body = bytes ?? Array.Empty<byte>(), Key = key, Total = total };
+                    var message = new SignalMessage { Kind = kind, Generation = buffer.Generation, Revision = revision, Body = bytes ?? Array.Empty<byte>(), Key = key, Total = total, Offset = (int)part };
                     Assert.That(sessions.DesktopTransport.EnqueueSceneOperation(SignalWire.Encode(message), ScheduleDescriptor.ForPresentation(Scene, Incarnation), bodySchema: SignalWire.BodySchema).Accepted, Is.True);
                 }
 
-                Send(SignalMessageKind.Begin, 1, key: "content");
-                await WaitUntilAsync(() => loading == 1, "Signals begin was not routed independently of mutations.");
-                Send(SignalMessageKind.Manifest, 1, SignalSnapshotCodec.Encode(snapshot));
-                await WaitUntilAsync(() => GetPrivateField<SignalSnapshot>(buffer, "pending")?.Revision == 1, "Signals manifest was not received.");
                 var matrix = Enumerable.Range(0, 8 * 16384).Select(i => (float)i).ToArray();
                 var matrixBytes = new byte[matrix.Length * 4];
                 Buffer.BlockCopy(matrix, 0, matrixBytes, 0, matrixBytes.Length);
-                Send(SignalMessageKind.Resource, 1, matrixBytes, matrixKey, matrixBytes.Length);
+                var curve = new[] { 0f, 10f, 2f, 1000f, 20f, 4f };
+                var curveBytes = new byte[curve.Length * 4];
+                Buffer.BlockCopy(curve, 0, curveBytes, 0, curveBytes.Length);
+                var transferTime = Stopwatch.StartNew();
+                buffer.Published += value =>
+                {
+                    if (value.Revision == 1)
+                        TestContext.WriteLine($"Signals loopback: {(split ? "split" : "combined")}, {matrixBytes.Length + (buffer.IsComplete ? curveBytes.Length : 0)} sample bytes, {transferTime.Elapsed.TotalMilliseconds:F1} ms from Begin enqueue to {(buffer.IsComplete ? "full publication" : "matrix publication")}.");
+                };
+
+                var graphs = snapshot.Graphs;
+                var matrices = snapshot.Matrices;
+                if (split)
+                {
+                    snapshot.Graphs = Array.Empty<SignalGraph>();
+                    Send(SignalMessageKind.Begin, 1, SignalSnapshotCodec.Encode(snapshot), part: SignalPresentationPart.Matrix);
+                }
+                else
+                {
+                    Send(SignalMessageKind.Begin, 1, key: "content");
+                    await WaitUntilAsync(() => loading == 1, "Signals begin was not routed independently of mutations.");
+                    Send(SignalMessageKind.Manifest, 1, SignalSnapshotCodec.Encode(snapshot));
+                }
+
+                await WaitUntilAsync(() => GetPrivateField<SignalSnapshot>(buffer, "pending")?.Revision == 1, "Signals manifest was not received.");
+                if (split) Send(SignalMessageKind.Resource, 1, matrixBytes, matrixKey, matrixBytes.Length);
+                else Send(SignalMessageKind.ResourceBatch, 1, SignalWire.EncodeResourceBatch(new[] { new KeyValuePair<string, byte[]>(matrixKey, matrixBytes) }, sizeof(int) + SignalWire.BatchEntryHeaderBytes + matrixBytes.Length));
                 var color = new Color(.2f, .4f, .8f, 1);
                 desktop.Sites[0].State.Color = color;
                 await WaitUntilAsync(() => quest.Sites[0].State.Color == color, "A scientific resource blocked the site mutation.");
                 await WaitUntilAsync(() => buffer.Resources.TryGetValue(matrixKey, out var values) && values[values.Length - 1] == matrix[matrix.Length - 1], "Bulk matrix samples were not reconstructed.");
-                var curve = new[] { 0f, 10f, 2f, 1000f, 20f, 4f };
-                var curveBytes = new byte[curve.Length * 4];
-                Buffer.BlockCopy(curve, 0, curveBytes, 0, curveBytes.Length);
+                if (split)
+                {
+                    Assert.That(buffer.Current, Is.Null);
+                    Send(SignalMessageKind.Commit, 1);
+                    await WaitUntilAsync(() => buffer.Current?.Matrices.Length == 1, "Matrix did not publish independently of the graph.");
+                    Assert.That(buffer.Current.Graphs, Is.Empty);
+                    Assert.That(buffer.IsComplete, Is.False);
+                    snapshot.Matrices = Array.Empty<SignalMatrixRow>();
+                    snapshot.Graphs = graphs;
+                    Send(SignalMessageKind.Begin, 1, SignalSnapshotCodec.Encode(snapshot), part: SignalPresentationPart.Graph);
+                }
+
                 Send(SignalMessageKind.Resource, 1, curveBytes, curveKey, curveBytes.Length);
                 await WaitUntilAsync(() => buffer.Resources.ContainsKey(curveKey), "Final Desktop curve was not received.");
                 Send(SignalMessageKind.Commit, 1);
-                await WaitUntilAsync(() => buffer.Current?.Revision == 1, "Signals revision did not commit.");
+                await WaitUntilAsync(() => buffer.IsComplete && buffer.Current?.Revision == 1, "Signals revision did not commit.");
                 CollectionAssert.AreEqual(matrix, buffer.Resources[matrixKey]);
                 CollectionAssert.AreEqual(curve, buffer.Resources[curveKey]);
                 var retained = buffer.Resources[matrixKey];
-                Send(SignalMessageKind.Begin, 2, key: "settings");
+                Send(SignalMessageKind.Begin, 2, key: "settings", part: split ? SignalPresentationPart.Matrix : SignalPresentationPart.All);
                 await WaitUntilAsync(() => loading == 2, "Settings update was not routed.");
                 snapshot.Revision = 2;
+                snapshot.Matrices = matrices;
+                if (split) snapshot.Graphs = Array.Empty<SignalGraph>();
                 snapshot.Matrices[0].Min = -100;
                 Send(SignalMessageKind.Manifest, 2, SignalSnapshotCodec.Encode(snapshot));
                 await WaitUntilAsync(() => GetPrivateField<SignalSnapshot>(buffer, "pending")?.Revision == 2, "Settings manifest was not received.");
                 Send(SignalMessageKind.Commit, 2);
                 await WaitUntilAsync(() => buffer.Current?.Revision == 2, "Settings-only revision did not commit.");
                 Assert.That(buffer.Resources[matrixKey], Is.SameAs(retained), "Settings must reuse received trial values.");
+                if (split)
+                {
+                    Guid previous = buffer.Generation;
+                    quest.Scene.SelectSiteForSynchronization(quest.Column, quest.SiteIds[0]);
+                    Assert.That(buffer.Generation, Is.Not.EqualTo(previous));
+                    Assert.That(buffer.Current, Is.Null);
+                    Assert.That(buffer.Resources, Is.Empty);
+                }
+
                 var incompatible = SignalWire.Encode(new SignalMessage { Kind = SignalMessageKind.Error, Generation = buffer.Generation, Revision = 2 });
                 incompatible[4] = 99;
                 Assert.That(sessions.DesktopTransport.EnqueueSessionControl(incompatible, DeliveryReliability.Reliable).Accepted, Is.True);
@@ -870,8 +913,8 @@ namespace HBP.Sync.Tests
                 Assert.That(questFixture.Scene.IsActivityProjectionBusy, Is.True, "Quest must retain its scope while its local worker is running.");
                 Assert.That(desktopFixture.Scene.IsGeneratorUpToDate, Is.False);
                 Assert.That(questFixture.Scene.IsGeneratorUpToDate, Is.False);
-                Assert.That(desktopFixture.Scene.ProjectionState, Is.EqualTo(ActivityProjectionState.Stale));
-                Assert.That(questFixture.Scene.ProjectionState, Is.EqualTo(ActivityProjectionState.Stale));
+                Assert.That(desktopFixture.Scene.ProjectionState, Is.EqualTo(ActivityProjectionState.Absent));
+                Assert.That(questFixture.Scene.ProjectionState, Is.EqualTo(ActivityProjectionState.Absent));
                 Assert.That(desktopFixture.Scene.BrainMaterials.BrainMaterial.GetInt("_Activity"), Is.Zero);
                 Assert.That(questFixture.Scene.BrainMaterials.BrainMaterial.GetInt("_Activity"), Is.Zero);
 
@@ -1759,10 +1802,10 @@ namespace HBP.Sync.Tests
             }
 
             Assert.That(captured.SiteColors, Is.Empty, "Persisted site state is represented once by the T11 assignment batch.");
-            Assert.That(captured.T09Records.Any(record => record.Value is SetSiteHighlight or SetSiteLabels), Is.False, "New checkpoints omit duplicate persisted presentation records while older records remain decodable.");
-            SetSiteConfigurationBatch assignments = captured.T11Records.Select(record => record.Value).OfType<SetSiteConfigurationBatch>().Single();
+            Assert.That(captured.PresentationRecords.Any(record => record.Value is SetSiteHighlight or SetSiteLabels), Is.False, "New checkpoints omit duplicate persisted presentation records while older records remain decodable.");
+            SetSiteConfigurationBatch assignments = captured.ConfigurationRecords.Select(record => record.Value).OfType<SetSiteConfigurationBatch>().Single();
             Assert.That(assignments.Assignments, Has.Count.EqualTo(siteCount));
-            int checkpointRecordCount = captured.SiteColors.Count + captured.CutDefinitions.Count + captured.TimelineAnchors.Count + captured.T09Records.Count + captured.T10Records.Count + captured.T11Records.Count;
+            int checkpointRecordCount = captured.SiteColors.Count + captured.CutDefinitions.Count + captured.TimelineAnchors.Count + captured.PresentationRecords.Count + captured.StructureRecords.Count + captured.ConfigurationRecords.Count;
             Assert.That(checkpointRecordCount, Is.LessThan(65536));
             Assert.That(checkpoint.Length, Is.GreaterThan(limits.InlineThresholdBytes));
             Assert.That(desktopPeer.EnqueueSceneOperation(checkpoint, allScene, structural: true, bodySchema: PublicationCheckpointBulkReceiver.BodySchema, operationId: checkpointOperation).Accepted, Is.True);

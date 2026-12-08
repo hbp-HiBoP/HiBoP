@@ -27,6 +27,10 @@ namespace HBP.UI.Informations
         internal long CurvesRevision { get; private set; }
         internal long ContentRevision { get; private set; }
         internal long SamplesRevision { get; private set; }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        internal long SignalsModelStart { get; private set; }
+        internal long SignalsModelEnd { get; private set; }
+#endif
         internal int ActiveGraph { get; set; }
         internal bool UseDefaultRange = true;
         internal Vector2 OrdinateRange;
@@ -102,6 +106,9 @@ namespace HBP.UI.Informations
 
         internal void Rebuild(ChannelStruct[] channels, Column[] columns, bool rebuildMatrices = true)
         {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            SignalsModelStart = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
             Channels = channels ?? Array.Empty<ChannelStruct>();
             Columns = columns ?? Array.Empty<Column>();
             if (rebuildMatrices || Matrices == null)
@@ -111,6 +118,9 @@ namespace HBP.UI.Informations
             }
 
             RebuildGraphs();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            SignalsModelEnd = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
         }
 
         private void RebuildGraphs()

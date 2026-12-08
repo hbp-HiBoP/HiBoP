@@ -65,7 +65,7 @@ namespace HBP.Tests.Quest
             Assert.That(initialWidth, Is.EqualTo(scope.Buttons.Length * 80 + 4).Within(.01));
             Assert.That(scope.Toolbar.GetComponent<RectTransform>().rect.height, Is.EqualTo(size.y + 8).Within(.01), "Only a thin margin should surround the button row.");
             Assert.That(size, Is.EqualTo(new Vector2(76, 72)));
-            Assert.That(scope.Toolbar.GetComponent<QuestWindow>().Placement, Is.EqualTo(new Vector3(0, -.8f, .65f)));
+            Assert.That(scope.Toolbar.GetComponent<QuestWindow>().Placement, Is.EqualTo(new Vector3(0, -.8f, .85f)));
             Assert.That(scope.Buttons[0].transform.position.y, Is.EqualTo(scope.Buttons.Last().transform.position.y).Within(.0001), "The curvature follows the horizontal rail, even on the inclined panel.");
             var surface = scope.Content.GetComponent<QuestToolbarBackground>();
             Assert.That(scope.Buttons[0].transform.position.z, Is.LessThan(surface.transform.TransformPoint(surface.SurfacePoint(0, 0)).z));
@@ -79,7 +79,7 @@ namespace HBP.Tests.Quest
             scope.Layout.RebuildLayout();
             Canvas.ForceUpdateCanvases();
             float expanded = scope.Toolbar.GetComponent<RectTransform>().rect.width;
-            Assert.That(expanded, Is.GreaterThan(initialWidth * 2));
+            Assert.That(expanded, Is.EqualTo(initialWidth + 8 * (size.x + 4)).Within(.01f));
             foreach (var button in scope.Buttons)
             {
                 Assert.That(((RectTransform)button.transform).rect.size, Is.EqualTo(size));
@@ -157,7 +157,7 @@ namespace HBP.Tests.Quest
                 Vector3 center = rect.TransformPoint(rect.rect.center);
                 var hit = Select(center);
                 Assert.That(hit.isValid, Is.True, button.name);
-                Assert.That(hit.gameObject.GetComponentInParent<Button>(), Is.SameAs(button), button.name);
+                Assert.That(hit.gameObject.GetComponentInParent<Button>(), Is.SameAs(button), $"{button.name} center hit {hit.gameObject.name}");
                 Assert.That(Vector3.Distance(hit.worldPosition, center), Is.LessThan(.002));
                 ExecuteEvents.ExecuteHierarchy(hit.gameObject, new PointerEventData(scope.Events), ExecuteEvents.pointerClickHandler);
                 var face = button.GetComponent<QuestToolbarBackground>();
@@ -172,6 +172,9 @@ namespace HBP.Tests.Quest
             }
 
             Assert.That(clicks, Is.EqualTo(scope.Buttons.Length));
+            var handle = (RectTransform)scope.Toolbar.GetComponentInChildren<QuestToolbarHandle>().transform;
+            Vector3 handleEdge = handle.TransformPoint(handle.rect.center + Vector2.right * 45);
+            Assert.That(Select(handleEdge).gameObject, Is.SameAs(handle.gameObject), "The handle includes the space beside its visible grip.");
             var background = scope.Content.GetComponent<QuestToolbarBackground>();
             float gap = (.5f - (scope.Buttons.Length - 1) * .5f) * 80;
             foreach (float x in new[] { gap, scope.Toolbar.GetComponent<RectTransform>().rect.width * .5f - 2 })
@@ -263,29 +266,18 @@ namespace HBP.Tests.Quest
         }
 
         [Test]
-        public async Task CompactToolbar_StatusFitsItsTextBelowTheBarAndAllTooltipsClearTheUpperEdge()
+        public async Task CompactToolbar_HandleSitsBelowButtonsAndTooltipsClearTheUpperEdge()
         {
             using var scope = new ToolbarScope();
             await UniTask.NextFrame();
             scope.Layout.RebuildLayout();
             Canvas.ForceUpdateCanvases();
             var bar = (RectTransform)scope.Content;
-            var status = (RectTransform)scope.Toolbar.transform.Find("Status");
-            Assert.That(status.parent, Is.SameAs(scope.Toolbar.transform), "The status must be separate from the button background.");
+            var handle = scope.Toolbar.GetComponentInChildren<QuestToolbarHandle>();
             var corners = new Vector3[4];
-            status.GetWorldCorners(corners);
-            Assert.That(corners.Max(corner => bar.InverseTransformPoint(corner).y), Is.LessThan(bar.rect.yMin - 9));
-            Assert.That(status.GetComponentsInChildren<Graphic>().All(graphic => !graphic.raycastTarget), Is.True);
-            var label = status.GetComponentInChildren<Text>();
-            var toolbarFields = new SerializedObject(scope.Toolbar.GetComponent<QuestToolbar>());
-            Assert.That(toolbarFields.FindProperty("connectionStatus").objectReferenceValue, Is.SameAs(label));
-            float shortWidth = status.rect.width;
-            label.text = "Receiving...";
-            LayoutRebuilder.ForceRebuildLayoutImmediate(status);
-            Assert.That(status.rect.width, Is.GreaterThan(shortWidth));
-            Assert.That(status.rect.width, Is.EqualTo(label.preferredWidth + 24).Within(.1));
-            label.text = "Pairing";
-            LayoutRebuilder.ForceRebuildLayoutImmediate(status);
+            ((RectTransform)handle.transform).GetWorldCorners(corners);
+            Assert.That(corners.Max(corner => bar.InverseTransformPoint(corner).y), Is.LessThan(bar.rect.yMin));
+            Assert.That(handle.GetComponentInChildren<Text>(true), Is.Null);
             var camera = scope.LookAtToolbar();
             float barTop = scope.Content.GetComponent<QuestToolbarBackground>().canvasRenderer.GetMesh().vertices.Max(vertex => camera.WorldToScreenPoint(bar.TransformPoint(vertex)).y);
             foreach (var button in scope.Buttons)
@@ -299,6 +291,98 @@ namespace HBP.Tests.Quest
                 QuestWindowInteractionTests.Capture(camera, "Quest Toolbar Tight " + button.name + ".png");
                 ExecuteEvents.Execute(button.gameObject, new PointerEventData(scope.Events) { pointerId = 0 }, ExecuteEvents.pointerExitHandler);
             }
+        }
+
+        [Test]
+        public void ToolbarHandle_ClampsMovesCancelsAndResetsOnRecenter()
+        {
+            var oldLayout = new QuestWindowLayoutStore(layoutScope.Path);
+            oldLayout.SetState("Toolbar", new QuestWindowLayoutStore.WindowState(new Pose(Vector3.back, Quaternion.identity)));
+            oldLayout.Save();
+            using var scope = new ToolbarScope(true);
+            var handle = scope.Toolbar.GetComponentInChildren<QuestToolbarHandle>();
+            var window = scope.Toolbar.GetComponent<QuestWindow>();
+            var manager = scope.Root.GetComponent<QuestWindowsManager>();
+            var home = window.transform.position;
+            Assert.That(Vector3.Distance(home, scope.Camera.transform.position + window.Placement), Is.LessThan(.0001f));
+            var hand = new QuestPointerEventData(scope.Events) { pointerId = 0 };
+            var origin = scope.Camera.transform.position + new Vector3(.18f, -.23f, .12f);
+            void Aim(Vector3 target) => hand.Ray = new Ray(origin, target - origin);
+
+            void Grab()
+            {
+                var rect = (RectTransform)handle.transform;
+                Vector3 hit = rect.TransformPoint(rect.rect.center);
+                Aim(hit);
+                hand.pointerPressRaycast = new RaycastResult { distance = Vector3.Distance(origin, hit) };
+                handle.OnPointerDown(hand);
+            }
+
+            Grab();
+            Aim(hand.Ray.GetPoint(hand.pointerPressRaycast.distance) + Vector3.up * .005f);
+            handle.OnDrag(hand);
+            Assert.That(window.transform.position, Is.EqualTo(home));
+            Aim(origin + new Vector3(2, 1, .5f));
+            handle.OnDrag(hand);
+            Vector3 expected = scope.Camera.transform.position + Quaternion.Euler(0, 50, 0) * Vector3.forward * .85f + Vector3.down * .3f;
+            Assert.That(Vector3.Distance(window.transform.position, expected), Is.LessThan(.0001f));
+            handle.OnPointerUp(hand);
+            Assert.That(window.IsManipulated, Is.False);
+            using (var restarted = new ToolbarScope(true))
+                Assert.That(Vector3.Distance(restarted.Toolbar.transform.position, home), Is.LessThan(.0001f));
+            Grab();
+            Aim(origin + new Vector3(-2, -6, .5f));
+            handle.OnDrag(hand);
+            Vector3 lowerLeft = scope.Camera.transform.position + Quaternion.Euler(0, -50, 0) * Vector3.forward * .85f + Vector3.down * 1.3f;
+            Assert.That(Vector3.Distance(window.transform.position, lowerLeft), Is.LessThan(.0001f));
+            hand.Cancelled = true;
+            handle.OnPointerUp(hand);
+            Assert.That(Vector3.Distance(window.transform.position, expected), Is.LessThan(.0001f));
+            hand.Cancelled = false;
+            Grab();
+            manager.RecenterOpen();
+            handle.OnDrag(hand);
+            Assert.That(window.IsManipulated, Is.False);
+            Assert.That(Vector3.Distance(window.transform.position, home), Is.LessThan(.0001f));
+        }
+
+        [Test]
+        public void ToolbarHandle_KeepsOffCenterGrabOnRayThroughWristRotationAndTranslation()
+        {
+            using var scope = new ToolbarScope(true);
+            var handle = scope.Toolbar.GetComponentInChildren<QuestToolbarHandle>();
+            var rect = (RectTransform)handle.transform;
+            var toolbar = scope.Toolbar.transform;
+            var head = scope.Camera.transform;
+            head.rotation = Quaternion.Euler(0, 62, 0);
+            scope.Root.GetComponent<QuestWindowsManager>().RecenterOpen();
+            var hand = new QuestPointerEventData(scope.Events);
+            Vector3 localPoint = rect.rect.center + Vector2.right * 26;
+            Vector3 hit = rect.TransformPoint(localPoint);
+            Vector3 origin = head.TransformPoint(new Vector3(.22f, -.25f, .16f));
+            hand.Ray = new Ray(origin, hit - origin);
+            hand.pointerPressRaycast = new RaycastResult { distance = Vector3.Distance(origin, hit) };
+            handle.OnPointerDown(hand);
+            Vector3 grabOffset = Quaternion.Inverse(toolbar.rotation) * (hit - toolbar.position);
+
+            void DragTo(float yaw, float height)
+            {
+                Vector3 placement = Quaternion.Euler(0, yaw, 0) * Vector3.forward * .85f + Vector3.up * height;
+                Vector3 target = head.TransformPoint(placement + Quaternion.LookRotation(placement) * grabOffset);
+                hand.Ray = new Ray(origin, target - origin);
+                handle.OnDrag(hand);
+                Assert.That(Vector3.Distance(toolbar.position, head.TransformPoint(placement)), Is.LessThan(.0005f));
+                Assert.That(hand.DragFeedbackDistance.HasValue, Is.True);
+                Assert.That(Vector3.Distance(rect.TransformPoint(localPoint), hand.Ray.GetPoint(hand.DragFeedbackDistance.Value)), Is.LessThan(.0005f));
+            }
+
+            DragTo(42, -1.17f);
+            origin += hand.Ray.direction * .14f;
+            DragTo(42, -1.17f);
+            origin = head.TransformPoint(new Vector3(-.14f, -.36f, .2f));
+            DragTo(-33, -.44f);
+            DragTo(1, -.8f);
+            handle.OnPointerUp(hand);
         }
 
         [Test]
@@ -475,7 +559,6 @@ namespace HBP.Tests.Quest
                 var source = useProductionInstance ? AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Quest/QuestBootstrap.prefab").GetComponentInChildren<QuestToolbar>(true).gameObject : AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Quest/UI/Quest Toolbar.prefab");
                 Toolbar = Object.Instantiate(source, Root.transform);
                 QuestWindowInteractionTests.Set(Toolbar.GetComponent<QuestToolbar>(), "windows", manager);
-                QuestWindowInteractionTests.Set(Toolbar.GetComponent<QuestToolbar>(), "connection", null);
                 QuestWindowInteractionTests.Set(Toolbar.GetComponent<QuestToolbar>(), "cuts", null);
                 QuestWindowInteractionTests.Set(manager, "head", head.transform);
                 QuestWindowInteractionTests.Set(manager, "uiCamera", Camera);
