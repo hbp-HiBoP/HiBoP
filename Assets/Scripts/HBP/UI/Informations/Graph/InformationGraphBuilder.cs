@@ -106,94 +106,45 @@ namespace HBP.UI.Informations
 
         Graph.Curve GenerateGroupsCurve(Column column, int index, Core.Data.SubBloc subBloc, string ID)
         {
-            ID += "_" + column.ChannelGroups[index].ID;
+            var group = column.ChannelGroups[index];
+            ID += "_" + group.ID;
+            var channels = group.Channels.Where(channel => column.Data is not CCEPData ccep || channel.Patient == ccep.Source.Patient).ToArray();
+            var preferences = PersistentDataManager.UserPreferences.Visualization.Graph;
+            int columnIndex = Array.IndexOf(m_Columns, column);
+            Color color = group.Type == ChannelStructsGroup.GroupType.ROI ? preferences.ROIColors.GetColor(0, columnIndex) : preferences.GroupColors.GetColor(index, columnIndex);
+
             CurveData curveData = null;
-            var groupChannels = column.ChannelGroups[index].Channels.Where(channel => column.Data is not CCEPData ccep || channel.Patient == ccep.Source.Patient).ToArray();
-            Dictionary<Core.Data.Patient, List<string>> channelsByPatient = new();
-            foreach (var channel in groupChannels)
+            if (channels.Length > 1)
             {
-                channelsByPatient.AddIfAbsent(channel.Patient, new List<string>());
-                channelsByPatient[channel.Patient].Add(channel.Channel);
+                List<(float[] Values, Frequency Frequency)> epochs = new(channels.Length);
+                foreach (var patientChannels in channels.GroupBy(channel => channel.Patient))
+                {
+                    var info = GetPatientDataInfo(column, patientChannels.Key);
+                    if (info == null) continue;
+                    var bloc = Core.Data.DataManager.GetData(info, column.Data.Bloc, updateMemoryUsage: false);
+                    if (bloc == null) continue;
+
+                    foreach (var channel in patientChannels)
+                    {
+                        var statistics = Core.Data.DataManager.GetStatistics(info, column.Data.Bloc, channel.Channel, updateMemoryUsage: false);
+                        if (statistics != null && statistics.Trial.ChannelSubTrialBySubBloc.TryGetValue(subBloc, out var trial) && trial.Values.Length > 0)
+                            epochs.Add((trial.Values, bloc.Frequency));
+                    }
+
+                    Core.Data.DataManager.RefreshDerivedMemoryUsage(info);
+                }
+
+                var result = Core.Data.StreamingStatistics.CalculateAligned(epochs, subBloc.Window, Core.Data.DataManager.DefaultAveraging, PersistentDataManager.UserPreferences.Data.EEG.TemporalSampling);
+                if (result.Values.Length > 0)
+                    curveData = ShapedCurveData.CreateRegular(result.Values, result.SEM, result.Start, result.End, color);
+            }
+            else if (channels.Length == 1)
+            {
+                // Use every valid trial and the group color, even if the site is not displayed individually.
+                curveData = GetCurveData(column, subBloc, channels[0], selected: null, colorOverride: color);
             }
 
-            Dictionary<Core.Data.Patient, Core.Data.PatientDataInfo> dataInfoByPatient = new(channelsByPatient.Count);
-            if (column.Data is IEEGData ieegDataStruct)
-            {
-                Core.Data.IEEGDataInfo[] ieegDataInfo = ieegDataStruct.Dataset.GetIEEGDataInfos();
-                foreach (var patient in channelsByPatient.Keys)
-                {
-                    dataInfoByPatient.Add(patient, ieegDataInfo.First(d => d.Patient == patient && d.Name == ieegDataStruct.Name));
-                }
-            }
-            else if (column.Data is CCEPData ccepDataStruct)
-            {
-                Core.Data.CCEPDataInfo[] ccepDataInfo = ccepDataStruct.Dataset.GetCCEPDataInfos();
-                foreach (var patient in channelsByPatient.Keys)
-                {
-                    dataInfoByPatient.Add(patient, ccepDataInfo.First(d => d.Patient == patient && d.Patient == ccepDataStruct.Source.Patient && d.StimulatedChannel == ccepDataStruct.Source.Channel && d.Name == ccepDataStruct.Name));
-                }
-            }
-
-            var color = column.ChannelGroups[index].Type switch
-            {
-                ChannelStructsGroup.GroupType.ROI => PersistentDataManager.UserPreferences.Visualization.Graph.ROIColors.GetColor(0, Array.IndexOf(m_Columns, column)),
-                ChannelStructsGroup.GroupType.Custom => PersistentDataManager.UserPreferences.Visualization.Graph.GroupColors.GetColor(index, Array.IndexOf(m_Columns, column)),
-                _ => PersistentDataManager.UserPreferences.Visualization.Graph.GroupColors.GetColor(index, Array.IndexOf(m_Columns, column)),
-            };
-            if (groupChannels.Length > 1)
-            {
-                int channelCount = groupChannels.Length;
-                // Get the statistics for all channels in the ROI
-                Core.Data.BlocChannelStatistics[] statistics = new Core.Data.BlocChannelStatistics[channelCount];
-                for (int c = 0; c < channelCount; ++c)
-                {
-                    statistics[c] = Core.Data.DataManager.GetStatistics(dataInfoByPatient[groupChannels[c].Patient], column.Data.Bloc, groupChannels[c].Channel);
-                }
-
-                // Create all the required variables
-                float[][] series = new float[channelCount][];
-                for (int c = 0; c < channelCount; ++c)
-                {
-                    series[c] = statistics[c].Trial.ChannelSubTrialBySubBloc[subBloc].Values;
-                }
-
-                Core.Data.StreamingStatistics.Calculate(series, Core.Data.DataManager.DefaultAveraging, out float[] values, out float[] standardDeviations);
-
-                int start = subBloc.Window.Start;
-                int end = subBloc.Window.End;
-                curveData = ShapedCurveData.CreateRegular(values, standardDeviations, start, end, color);
-            }
-            else if (groupChannels.Length == 1)
-            {
-                // Use GetCurveData with all valid trials selected
-                ChannelStruct channel = groupChannels[0];
-                Core.Data.PatientDataInfo dataInfo = dataInfoByPatient[channel.Patient];
-                Core.Data.BlocChannelData blocChannelData = Core.Data.DataManager.GetData(dataInfo, column.Data.Bloc, channel.Channel);
-
-                if (blocChannelData == null)
-                {
-                    Graph.Curve nullResult = new(column.ChannelGroups[index].Name, null, true, ID, new Graph.Curve[0], m_DefaultColor);
-                    return nullResult;
-                }
-
-                // Create a selection array with all valid trials selected
-                Core.Data.ChannelTrial[] validTrials = blocChannelData.Trials.Where(t => t.IsValid).ToArray();
-                bool[] allValidTrialsSelected = new bool[validTrials.Length];
-                for (int i = 0; i < allValidTrialsSelected.Length; i++)
-                {
-                    allValidTrialsSelected[i] = true;
-                }
-
-                // A group channel is not necessarily displayed as an individual channel.
-                // Use the group color directly instead of indexing the site color grid.
-                curveData = GetCurveData(column, subBloc, channel, allValidTrialsSelected, color);
-
-                Graph.Curve result = new(column.ChannelGroups[index].Name, curveData, true, ID, new Graph.Curve[0], m_DefaultColor);
-                return result;
-            }
-
-            Graph.Curve finalResult = new(column.ChannelGroups[index].Name, curveData, true, ID, new Graph.Curve[0], m_DefaultColor);
-            return finalResult;
+            return new Graph.Curve(group.Name, curveData, true, ID, Array.Empty<Graph.Curve>(), m_DefaultColor);
         }
 
         Graph.Curve GeneratePatientCurve(Column column, ChannelStruct[] channels, Core.Data.SubBloc subBloc, string ID)
@@ -303,19 +254,20 @@ namespace HBP.UI.Informations
             return result;
         }
 
+        static Core.Data.PatientDataInfo GetPatientDataInfo(Column column, Core.Data.Patient patient)
+        {
+            return column.Data switch
+            {
+                IEEGData ieeg => ieeg.Dataset.Data.OfType<Core.Data.IEEGDataInfo>().FirstOrDefault(d => d.Patient == patient && d.Name == ieeg.Name),
+                CCEPData ccep when patient == ccep.Source.Patient => ccep.Dataset.Data.OfType<Core.Data.CCEPDataInfo>().FirstOrDefault(d => d.Patient == patient && d.Name == ccep.Name && d.StimulatedChannel == ccep.Source.Channel),
+                _ => null
+            };
+        }
+
         CurveData GetCurveData(Column column, Core.Data.SubBloc subBloc, ChannelStruct channel, bool[] selected, Color? colorOverride = null)
         {
             CurveData result = null;
-            Core.Data.PatientDataInfo dataInfo = null;
-            if (column.Data is IEEGData ieegDataStruct)
-            {
-                dataInfo = ieegDataStruct.Dataset.GetIEEGDataInfos().FirstOrDefault(d => (d.Patient == channel.Patient && d.Name == ieegDataStruct.Name));
-            }
-            else if (column.Data is CCEPData ccepDataStruct)
-            {
-                dataInfo = ccepDataStruct.Dataset.GetCCEPDataInfos().FirstOrDefault(d => (d.Patient == channel.Patient && d.StimulatedChannel == ccepDataStruct.Source.Channel && d.Patient == ccepDataStruct.Source.Patient && d.Name == ccepDataStruct.Name));
-            }
-
+            var dataInfo = GetPatientDataInfo(column, channel.Patient);
             if (dataInfo == null) return null;
             Core.Data.BlocData blocData = Core.Data.DataManager.GetData(dataInfo, column.Data.Bloc);
             Core.Data.BlocChannelData blocChannelData = Core.Data.DataManager.GetData(dataInfo, column.Data.Bloc, channel.Channel);
@@ -327,7 +279,7 @@ namespace HBP.UI.Informations
             List<Core.Data.ChannelTrial> trialsToUse = new(blocChannelData.Trials.Length);
             for (int i = 0; i < validTrials.Length; i++)
             {
-                if (selected[i]) trialsToUse.Add(validTrials[i]);
+                if (selected == null || selected[i]) trialsToUse.Add(validTrials[i]);
             }
 
             float start = blocData.Frequency.ConvertNumberOfSamplesToMilliseconds(blocData.Frequency.ConvertToCeiledNumberOfSamples(subBloc.Window.Start));

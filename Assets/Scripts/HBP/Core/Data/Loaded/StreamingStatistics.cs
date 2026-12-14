@@ -2,6 +2,7 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using HBP.Core.Enums;
+using HBP.Core.Tools;
 using UnityEngine;
 
 namespace HBP.Core.Data
@@ -83,6 +84,85 @@ namespace HBP.Core.Data
                     throw new ArgumentException("All series must have the same number of samples.", nameof(series));
             }
 
+            CalculateSamples(series, sampleCount, averaging, out values, out standardErrors);
+        }
+
+        /// <summary>
+        /// Aggregate event-relative epochs on the fastest input grid, restricted to the
+        /// common support so every point has the same contributors and no extrapolation.
+        /// </summary>
+        public static (float[] Values, float[] SEM, float Start, float End) CalculateAligned(IReadOnlyList<(float[] Values, Frequency Frequency)> epochs, TimeWindow window, AveragingType averaging, TemporalSamplingPolicy sampling)
+        {
+            if (epochs == null)
+                throw new ArgumentNullException(nameof(epochs));
+
+            Frequency target = null;
+            foreach (var epoch in epochs)
+            {
+                if (epoch.Frequency == null || epoch.Frequency.Value <= 0)
+                    throw new ArgumentException("Epoch frequencies must be positive.", nameof(epochs));
+                if (target == null || epoch.Frequency.Value > target.Value)
+                    target = epoch.Frequency;
+            }
+
+            if (target == null)
+                return (Array.Empty<float>(), Array.Empty<float>(), 0f, 0f);
+
+            int first = int.MinValue;
+            int last = int.MaxValue;
+            float[][] series = new float[epochs.Count][];
+            SampleGrid[] grids = new SampleGrid[epochs.Count];
+            for (int i = 0; i < epochs.Count; ++i)
+            {
+                var (samples, frequency) = epochs[i];
+                int start = frequency.ConvertToCeiledNumberOfSamples(window.Start);
+                int end = Math.Min(start + samples.Length - 1, frequency.ConvertToFlooredNumberOfSamples(window.End));
+                first = Math.Max(first, (int)Math.Ceiling((double)start * target.Value / frequency.Value));
+                last = Math.Min(last, (int)Math.Floor((double)end * target.Value / frequency.Value));
+                series[i] = samples;
+                grids[i] = new SampleGrid(start, frequency.Value, target.Value, sampling);
+            }
+
+            if (last < first)
+                return (Array.Empty<float>(), Array.Empty<float>(), 0f, 0f);
+
+            CalculateSamples(series, last - first + 1, averaging, out float[] values, out float[] sem, grids, first);
+            return (values, sem, target.ConvertNumberOfSamplesToMilliseconds(first), target.ConvertNumberOfSamplesToMilliseconds(last));
+        }
+
+        private readonly struct SampleGrid
+        {
+            private readonly int m_First;
+            private readonly int m_Rate;
+            private readonly int m_TargetRate;
+            private readonly TemporalSamplingPolicy m_Sampling;
+
+            public SampleGrid(int first, int rate, int targetRate, TemporalSamplingPolicy sampling)
+            {
+                m_First = first;
+                m_Rate = rate;
+                m_TargetRate = targetRate;
+                m_Sampling = sampling;
+            }
+
+            public float Read(float[] samples, int tick)
+            {
+                if (m_Rate == m_TargetRate)
+                    return samples[tick - m_First];
+
+                // Map absolute event-relative ticks, not the normalized array position.
+                double position = (double)tick * m_Rate / m_TargetRate - m_First;
+                if (m_Sampling == TemporalSamplingPolicy.Round)
+                    return samples[(int)Math.Round(position)];
+                int lower = (int)Math.Floor(position);
+                if (m_Sampling == TemporalSamplingPolicy.Floor || position == lower)
+                    return samples[lower];
+                return Mathf.Lerp(samples[lower], samples[lower + 1], (float)(position - lower));
+            }
+        }
+
+        private static void CalculateSamples(IReadOnlyList<float[]> series, int sampleCount, AveragingType averaging, out float[] values, out float[] standardErrors, SampleGrid[] grids = null, int first = 0)
+        {
             values = new float[sampleCount];
             standardErrors = new float[sampleCount];
             float[] medianBuffer = averaging == AveragingType.Median ? ArrayPool<float>.Shared.Rent(series.Count) : null;
@@ -93,7 +173,8 @@ namespace HBP.Core.Data
                     RunningStatistics statistics = new();
                     for (int seriesIndex = 0; seriesIndex < series.Count; ++seriesIndex)
                     {
-                        float value = series[seriesIndex][sample];
+                        float[] samples = series[seriesIndex];
+                        float value = grids == null ? samples[sample] : grids[seriesIndex].Read(samples, first + sample);
                         statistics.Add(value);
                         if (medianBuffer != null)
                             medianBuffer[seriesIndex] = value;

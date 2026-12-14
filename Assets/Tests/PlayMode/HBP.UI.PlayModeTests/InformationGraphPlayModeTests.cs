@@ -489,9 +489,7 @@ namespace HBP.Tests.PlayMode.UI
                 Column3DIEEG ieeg = owner.AddComponent<Column3DIEEG>();
                 SetAutoProperty(ieeg, "ColumnData", new IEEGColumn("SEEG", new BaseConfiguration(), fixture.Dataset, fixture.DataInfo.Name, fixture.Bloc, new DynamicConfiguration()));
                 CoreSubBloc subBloc = fixture.Bloc.MainSubBloc;
-                SetPrivateField(ieeg, "m_NavigationTimeline", new Timeline(fixture.Bloc,
-                    new Dictionary<CoreSubBloc, List<SubBlocEventsStatistics>> { { subBloc, new() } },
-                    new Dictionary<CoreSubBloc, int> { { subBloc, 0 } }, new Frequency(1000)));
+                SetPrivateField(ieeg, "m_NavigationTimeline", new Timeline(fixture.Bloc, new Dictionary<CoreSubBloc, List<SubBlocEventsStatistics>> { { subBloc, new() } }, new Dictionary<CoreSubBloc, int> { { subBloc, 0 } }, new Frequency(1000)));
                 ObjectSite recordedReplica = CreateRuntimeSite(scope, fixture.Channel, fixture.Patient, Vector3.zero);
                 recordedReplica.State.IsMasked = true;
                 SetAutoProperty(ieeg, "Sites", new List<ObjectSite> { recordedReplica });
@@ -513,6 +511,7 @@ namespace HBP.Tests.PlayMode.UI
                 var flush = typeof(InformationsWrapper).GetMethod("FlushPresentation", flags);
                 object presentation = typeof(InformationsWrapper).GetProperty("Presentation", flags).GetValue(wrapper);
                 var matrices = presentation.GetType().GetProperty("Matrices", flags);
+
                 HBP.Data.Informations.TrialMatrix.ChannelBloc CurrentRow()
                 {
                     flush.Invoke(wrapper, null);
@@ -741,6 +740,47 @@ namespace HBP.Tests.PlayMode.UI
             finally
             {
                 Object.Destroy(colormap);
+                DataManager.Clear();
+            }
+        }
+
+        [TestCase(ChannelStructsGroup.GroupType.ROI)]
+        [TestCase(ChannelStructsGroup.GroupType.Custom)]
+        [Category("PlayMode.InformationGraph")]
+        public void GraphZone_MixedRateGroupAlignsPatientCurvesBeforeAveraging(ChannelStructsGroup.GroupType type)
+        {
+            using PlayModeTempDirectoryScope temp = new();
+            using PlayModePersistentDataScope persistentData = new(temp.Path);
+            using PlayModeSceneScope scene = new("InformationGraphMixedRates");
+            IEEGTrialMatrixFixture fixture = CreateInjectedTrialMatrixFixture();
+            try
+            {
+                PersistentDataManager.UserPreferences.Visualization.Graph.ShowSEM = true;
+                PersistentDataManager.UserPreferences.Data.EEG.TemporalSampling = TemporalSamplingPolicy.Interpolate;
+                CoreSubBloc subBloc = fixture.Bloc.MainSubBloc;
+                subBloc.Window = new TimeWindow(0, 1);
+                Patient other = new("other", Array.Empty<BaseMesh>(), Array.Empty<MRI>(), Array.Empty<Site>(), Array.Empty<BaseTagValue>(), string.Empty, "mixed-rate-patient");
+                IEEGDataInfo info = new(fixture.DataInfo.Name, fixture.Protocol, new Elan(), Array.Empty<Error>(), Array.Empty<Warning>(), other, NormalizationType.None, "information-graph-db", "mixed-rate-ieeg");
+                fixture.Dataset.AddData(info);
+                BlocData blocData = (BlocData)FormatterServices.GetUninitializedObject(typeof(BlocData));
+                blocData.Frequency = new Frequency(2000);
+                blocData.Trials = new[] { new Trial(new Dictionary<CoreSubBloc, HBP.Core.Data.SubTrial> { { subBloc, CreateCoreSubTrial(subBloc, new[] { 1f, 2f, 3f }, 2000) } }) };
+                AddCacheEntry("m_BlocDataByRequest", CreateRequest("BlocRequest", info, fixture.Bloc), blocData);
+                AddCacheEntry("m_BlocChannelDataByRequest", CreateRequest("BlocChannelRequest", info, fixture.Bloc, fixture.Channel), new BlocChannelData(blocData, fixture.Channel));
+
+                var group = new ChannelStructsGroup("Mixed rates", new[] { new ChannelStruct(fixture.Channel, fixture.Patient), new ChannelStruct(fixture.Channel, other) }, type);
+                var column = new HBP.Data.Informations.Column("Column A", new HBP.Data.Informations.IEEGData(fixture.Dataset, fixture.DataInfo.Name, fixture.Bloc), new[] { group });
+                GraphZone zone = CreateGraphZoneHarness(scene, CreateTrialMatrixGridHarness(scene));
+                zone.Display(Array.Empty<ChannelStruct>(), new[] { column });
+
+                Graph graph = GetPrivateField<List<Graph>>(zone, "m_Graphs").Single();
+                var curve = FlattenCurves(graph.Curves).Single(c => c.Name == group.Name);
+                // The first patient's two trials give [15, 17] at 1 kHz, the second has one trial at 2 kHz.
+                Assert.That(curve.Data.Points, Is.EqualTo(new[] { new Vector2(0, 8), new Vector2(0.5f, 9), new Vector2(1, 10) }));
+                Assert.That(((ShapedCurveData)curve.Data).Shapes, Is.EqualTo(new[] { 7f, 7f, 7f }).Within(0.000001f));
+            }
+            finally
+            {
                 DataManager.Clear();
             }
         }
@@ -1571,7 +1611,7 @@ namespace HBP.Tests.PlayMode.UI
             };
         }
 
-        private static HBP.Core.Data.SubTrial CreateCoreSubTrial(CoreSubBloc subBloc, float[] values)
+        private static HBP.Core.Data.SubTrial CreateCoreSubTrial(CoreSubBloc subBloc, float[] values, int frequency = 1000)
         {
             float[] baselineValues = { 0f, 0f };
             var informationsByEvent = new Dictionary<CoreEvent, EventInformation>
@@ -1585,7 +1625,7 @@ namespace HBP.Tests.PlayMode.UI
                 }
             };
             EpochDescriptor descriptor = new(new EpochRange(0, values.Length - 1), new EpochRange(values.Length, values.Length + baselineValues.Length - 1), 0, 0, 0, informationsByEvent);
-            return new HBP.Core.Data.SubTrial(new Dictionary<string, float[]> { { "A1", values.Concat(baselineValues).ToArray() } }, new Dictionary<string, string> { { "A1", "uV" } }, descriptor, subBloc, new Frequency(1000));
+            return new HBP.Core.Data.SubTrial(new Dictionary<string, float[]> { { "A1", values.Concat(baselineValues).ToArray() } }, new Dictionary<string, string> { { "A1", "uV" } }, descriptor, subBloc, new Frequency(frequency));
         }
 
         private static void SetPrivateField(object target, string fieldName, object value)

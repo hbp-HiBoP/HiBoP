@@ -52,6 +52,86 @@ namespace HBP.Tests.Serialization
             Assert.Throws<ArgumentException>(() => StreamingStatistics.Calculate(series, AveragingType.Mean, out _, out _));
         }
 
+        [TestCase(AveragingType.Mean, 4f)]
+        [TestCase(AveragingType.Median, 2f)]
+        public void AlignedEpochs_GiveEachSiteOneVoteAndComputeSemAfterInterpolation(AveragingType averaging, float first)
+        {
+            var epochs = new[]
+            {
+                (new[] { 0f, 4f, 8f }, new Frequency(500)),
+                (new[] { 2f, 4f, 6f, 8f, 10f }, Frequency),
+                (new[] { 10f, 18f }, new Frequency(250))
+            };
+
+            var result = StreamingStatistics.CalculateAligned(epochs, new TimeWindow(0, 4), averaging, TemporalSamplingPolicy.Interpolate);
+
+            Assert.That(result.Start, Is.Zero);
+            Assert.That(result.End, Is.EqualTo(4f));
+            Assert.That(result.Values, Is.EqualTo(new[] { first, first + 2, first + 4, first + 6, first + 8 }));
+            Assert.That(result.SEM, Has.Length.EqualTo(5));
+            Assert.That(result.SEM, Is.All.EqualTo(Math.Sqrt(28d / 3)).Within(0.000001));
+        }
+
+        [TestCase(TemporalSamplingPolicy.Interpolate, -3f, 3f)]
+        [TestCase(TemporalSamplingPolicy.Floor, -4f, 0f)]
+        [TestCase(TemporalSamplingPolicy.Round, -4f, 4f)]
+        public void AlignedEpochs_EqualLengthsCanStillRepresentDifferentTimes(TemporalSamplingPolicy sampling, float left, float right)
+        {
+            var epochs = new[]
+            {
+                (new[] { -8f, 0f, 8f }, new Frequency(600)),
+                (new[] { 0f, 0f, 0f }, new Frequency(800))
+            };
+
+            var result = StreamingStatistics.CalculateAligned(epochs, new TimeWindow(-2, 2), AveragingType.Mean, sampling);
+
+            Assert.That(result.Start, Is.EqualTo(-1.25f));
+            Assert.That(result.End, Is.EqualTo(1.25f));
+            Assert.That(result.Values, Is.EqualTo(new[] { left, 0f, right }));
+        }
+
+        [Test]
+        public void AlignedEpochs_RestrictNonCommensurateRatesToSharedSamplesAroundTheEvent()
+        {
+            var epochs = new[]
+            {
+                (new[] { -2f, -1f, 0f, 1f, 2f }, new Frequency(512)),
+                (new float[9], Frequency)
+            };
+
+            var result = StreamingStatistics.CalculateAligned(epochs, new TimeWindow(-4, 4), AveragingType.Mean, TemporalSamplingPolicy.Interpolate);
+
+            Assert.That(result.Start, Is.EqualTo(-3f));
+            Assert.That(result.End, Is.EqualTo(3f));
+            Assert.That(result.Values, Is.EqualTo(new[] { -0.768f, -0.512f, -0.256f, 0f, 0.256f, 0.512f, 0.768f }).Within(0.000001f));
+        }
+
+        [Test]
+        public void AlignedEpochs_TruncatedSeriesDoNotStretchToTheEndOfTheWindow()
+        {
+            var epochs = new[] { (new[] { 1f, 3f }, Frequency), (new[] { 3f, 5f, 7f, 9f }, Frequency) };
+            var result = StreamingStatistics.CalculateAligned(epochs, FullWindow, AveragingType.Mean, TemporalSamplingPolicy.Interpolate);
+
+            Assert.That(result.End, Is.EqualTo(1f));
+            Assert.That(result.Values, Is.EqualTo(new[] { 2f, 4f }));
+            Assert.That(result.SEM, Is.EqualTo(new[] { 1f, 1f }));
+        }
+
+        [Test]
+        public void AlignedEpochs_KeepASingleSharedSampleButDoNotExtrapolateOutsideIt()
+        {
+            var epochs = new[] { (new[] { 6f }, new Frequency(500)), (new[] { 1f, 2f, 3f }, Frequency) };
+            var result = StreamingStatistics.CalculateAligned(epochs, new TimeWindow(-1, 1), AveragingType.Mean, TemporalSamplingPolicy.Interpolate);
+            Assert.That(result.Start, Is.Zero);
+            Assert.That(result.End, Is.Zero);
+            Assert.That(result.Values, Is.EqualTo(new[] { 4f }));
+
+            var disjoint = new[] { (new[] { 6f }, new Frequency(500)), (new[] { 1f }, Frequency) };
+            var empty = StreamingStatistics.CalculateAligned(disjoint, new TimeWindow(-1, 1), AveragingType.Mean, TemporalSamplingPolicy.Interpolate);
+            Assert.That(empty.Values, Is.Empty);
+            Assert.That(empty.SEM, Is.Empty);
+        }
+
         [Test]
         public void MedianSelection_IsBitwiseEquivalentToSortedMedian()
         {
